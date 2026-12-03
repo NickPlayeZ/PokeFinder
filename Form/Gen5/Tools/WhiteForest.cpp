@@ -11,6 +11,7 @@
 #include <Form/Controls/DateEdit.hpp>
 #include <Form/Gen5/Profile/ProfileDisplay5.hpp>
 #include <Form/Gen5/ResultToGenerator.hpp>
+#include <Form/Gen5/Tools/AdjacentSeeds.hpp>
 #include <QAction>
 #include <QAbstractItemView>
 #include <QColor>
@@ -160,8 +161,11 @@ WhiteForest::WhiteForest(QWidget *parent) : QWidget(parent)
     tabs->addTab(searcherTab, tr("Searcher"));
     layout->addWidget(tabs, 1);
 
+    auto *adjacentSeeds = searcherTable->addAction(tr("Adjacent Seeds"));
+    searcherTable->setPrimaryAction(adjacentSeeds);
+    connect(adjacentSeeds, &QAction::triggered, this, &WhiteForest::showAdjacentSeeds);
     auto *goToGenerator = searcherTable->addAction(tr("Go to Generator"));
-    searcherTable->setPrimaryAction(goToGenerator);
+    searcherTable->setSecondaryAction(goToGenerator);
     connect(goToGenerator, &QAction::triggered, this, &WhiteForest::goToGenerator);
 
     connect(profileDisplay, &ProfileDisplay5::profileChanged, this, &WhiteForest::profileChanged);
@@ -543,6 +547,8 @@ void WhiteForest::searchItems()
             auto *seedItem = new QStandardItem(QString::number(result.getInitialSeed(), 16).toUpper());
             seedItem->setData(QVariant::fromValue<qulonglong>(result.getInitialSeed()), Qt::UserRole);
             seedItem->setData(state.advances, Qt::UserRole + 1);
+            seedItem->setData(QVariant::fromValue(result.getDateTime()), Qt::UserRole + 2);
+            seedItem->setData(static_cast<u16>(result.getButtons()), Qt::UserRole + 3);
 
             QList<QStandardItem *> row { seedItem };
             for (u16 item : state.items)
@@ -567,6 +573,20 @@ void WhiteForest::searchItems()
 
     searcher->startSearch(threads, start, end);
     timer->start(1000);
+}
+
+void WhiteForest::showAdjacentSeeds()
+{
+    const QModelIndex index = searcherTable->currentIndex();
+    if (!currentProfile || !index.isValid()) return;
+
+    const QStandardItem *seedItem = searcherModel->item(index.row(), 0);
+    if (!seedItem) return;
+
+    const DateTime dateTime = seedItem->data(Qt::UserRole + 2).value<DateTime>();
+    const auto buttons = static_cast<Buttons>(seedItem->data(Qt::UserRole + 3).toUInt());
+    auto *window = new AdjacentSeeds(false, buttons, dateTime, *currentProfile);
+    window->show();
 }
 
 void WhiteForest::goToGenerator()

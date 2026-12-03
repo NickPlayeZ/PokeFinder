@@ -65,6 +65,7 @@ private:
     void profileChanged(const Profile5 &profile);
     void generateItems();
     void searchItems();
+    void showAdjacentSeeds();
     void goToGenerator();
 };
 
