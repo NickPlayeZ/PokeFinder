@@ -48,9 +48,11 @@ public:
     /**
      * @brief Generates states
      *
+     * @param minSecond First second to generate, inclusive
+     * @param maxSecond Last second to generate, inclusive
      * @return Vector of computed states
      */
-    std::vector<IDState4> generate() const;
+    std::vector<IDState4> generate(u8 minSecond = 0, u8 maxSecond = 59) const;
 
 private:
     u32 maxDelay;

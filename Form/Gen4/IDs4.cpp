@@ -22,10 +22,13 @@
 #include <Core/Enum/Game.hpp>
 #include <Core/Gen4/Generators/IDGenerator4.hpp>
 #include <Core/Gen4/Searchers/IDSearcher4.hpp>
+#include <Core/Util/DateTime.hpp>
 #include <Form/Gen4/Tools/SeedToTime4.hpp>
 #include <Model/Gen4/IDModel4.hpp>
 #include <QSettings>
+#include <QTime>
 #include <QTimer>
+#include <algorithm>
 
 IDs4::IDs4(QWidget *parent) : QWidget(parent), ui(new Ui::IDs4)
 {
@@ -74,19 +77,29 @@ void IDs4::find()
 {
     seedFinderModel->clearModel();
 
-    QDateTime dateTime = ui->dateTimeEdit->dateTime();
-    u8 month = static_cast<u8>(dateTime.date().month());
-    u8 day = static_cast<u8>(dateTime.date().day());
-    u16 year = static_cast<u16>(dateTime.date().year());
-    u8 hour = static_cast<u8>(dateTime.time().hour());
-    u8 minute = static_cast<u8>(dateTime.time().minute());
-    u32 minDelay = ui->textBoxSeedFinderMinDelay->getUInt() + year - 2000;
-    u32 maxDelay = ui->textBoxSeedFinderMaxDelay->getUInt() + year - 2000;
+    auto date = ui->dateEdit->getDate();
+    QTime time = ui->timeEdit->time();
+    DateTime dateTime(date, Time(time.hour(), time.minute(), time.second()));
+    int seconds = ui->spinBoxSeconds->value();
+    u32 minDelay = ui->textBoxSeedFinderMinDelay->getUInt();
+    u32 maxDelay = ui->textBoxSeedFinderMaxDelay->getUInt();
 
     IDFilter filter({ ui->textBoxTID->getUShort() }, { }, { }, { }, { }, { });
-    IDGenerator4 generator(minDelay, maxDelay, year, month, day, hour, minute, filter);
-
-    auto states = generator.generate();
+    std::vector<IDState4> states;
+    for (int offset = -seconds; offset <= seconds;)
+    {
+        DateTime candidate = dateTime.addSeconds(offset);
+        DateParts parts = candidate.getDate().getParts();
+        Time candidateTime = candidate.getTime();
+        u8 firstSecond = candidateTime.second();
+        u8 lastSecond = std::min<int>(59, firstSecond + seconds - offset);
+        u32 yearOffset = parts.year - 2000;
+        IDGenerator4 generator(minDelay + yearOffset, maxDelay + yearOffset, parts.year, parts.month, parts.day,
+                               candidateTime.hour(), candidateTime.minute(), filter);
+        auto matches = generator.generate(firstSecond, lastSecond);
+        states.insert(states.end(), matches.begin(), matches.end());
+        offset += lastSecond - firstSecond + 1;
+    }
     seedFinderModel->addItems(states);
 }
 
