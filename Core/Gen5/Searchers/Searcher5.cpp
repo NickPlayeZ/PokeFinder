@@ -22,8 +22,8 @@
 #include <Core/Util/DateTime.hpp>
 
 template <class Generator, class State>
-Searcher5<Generator, State>::Searcher5(const Generator &generator, const Profile5 &profile) :
-    SearcherBase5<Generator, State>(generator, profile)
+Searcher5<Generator, State>::Searcher5(const Generator &generator, const Profile5 &profile, u32 minTime, u32 maxTime) :
+    SearcherBase5<Generator, State>(generator, profile), minTime(minTime), maxTime(maxTime)
 {
 }
 
@@ -48,7 +48,8 @@ void Searcher5<Generator, State>::search(const Date &start, const Date &end)
             {
                 sha.setButton(keypress.value);
 
-                for (u32 time = 0; time < 86400; time += 4)
+                // Keep the four-second SIMD batches aligned and skip lanes outside the requested range.
+                for (u32 time = minTime - minTime % 4; time <= maxTime; time += 4)
                 {
                     if (this->cancelled.load(std::memory_order_relaxed))
                     {
@@ -58,8 +59,13 @@ void Searcher5<Generator, State>::search(const Date &start, const Date &end)
                     sha.setTime(time, this->profile.getDSType());
                     auto seeds = sha.hashSeed(beta);
 
-                    for (u32 i = 0; i < seeds.size(); i++)
+                    for (u32 i = 0; i < seeds.size() && time + i <= maxTime; i++)
                     {
+                        if (time + i < minTime)
+                        {
+                            continue;
+                        }
+
                         auto states = this->generator.generate(seeds[i]);
                         if (!states.empty())
                         {

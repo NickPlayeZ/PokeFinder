@@ -37,10 +37,15 @@ public:
      *
      * @param generator State generator
      * @param profile Profile information
+     * @param minTime First second of each day to search, inclusive
+     * @param maxTime Last second of each day to search, inclusive
      */
-    Searcher5(const Generator &generator, const Profile5 &profile);
+    Searcher5(const Generator &generator, const Profile5 &profile, u32 minTime = 0, u32 maxTime = 86399);
 
 private:
+    u32 minTime;
+    u32 maxTime;
+
     /**
      * @brief Searches between the \p start and \p end dates
      *

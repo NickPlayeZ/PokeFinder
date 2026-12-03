@@ -33,6 +33,7 @@
 #include <QStandardItemModel>
 #include <QTableWidget>
 #include <QTabWidget>
+#include <QTimeEdit>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -108,6 +109,10 @@ WhiteForest::WhiteForest(QWidget *parent) : QWidget(parent)
     searcherEndDate = new DateEdit(searcherTab);
     searcherStartDate->setDate(QDate::currentDate());
     searcherEndDate->setDate(QDate::currentDate());
+    searcherTimeMin = new QTimeEdit(QTime(23, 50, 0), searcherTab);
+    searcherTimeMax = new QTimeEdit(QTime(23, 55, 0), searcherTab);
+    searcherTimeMin->setDisplayFormat(QStringLiteral("HH:mm:ss"));
+    searcherTimeMax->setDisplayFormat(QStringLiteral("HH:mm:ss"));
     searcherInitial->setMaximum(1000000000);
     searcherMax->setMaximum(1000000000);
     searcherMax->setValue(100);
@@ -120,6 +125,8 @@ WhiteForest::WhiteForest(QWidget *parent) : QWidget(parent)
     addSearcherInput(tr("Max Advances"), searcherMax);
     addSearcherInput(tr("Start Date"), searcherStartDate);
     addSearcherInput(tr("End Date"), searcherEndDate);
+    addSearcherInput(tr("Time Min"), searcherTimeMin);
+    addSearcherInput(tr("Time Max"), searcherTimeMax);
     auto *searchButtons = new QHBoxLayout;
     searchButton = new QPushButton(tr("Search"), searcherTab);
     cancelButton = new QPushButton(tr("Cancel"), searcherTab);
@@ -485,6 +492,14 @@ void WhiteForest::searchItems()
         return;
     }
 
+    const u32 minTime = searcherTimeMin->time().msecsSinceStartOfDay() / 1000;
+    const u32 maxTime = searcherTimeMax->time().msecsSinceStartOfDay() / 1000;
+    if (minTime > maxTime)
+    {
+        QMessageBox::warning(this, tr("Invalid time range"), tr("Time Min is after Time Max"));
+        return;
+    }
+
     std::array<u8, 256> requiredItems {};
     bool hasFilter = false;
     for (u8 filterSlot = 0; filterSlot < searcherFilters.size(); filterSlot++)
@@ -509,7 +524,7 @@ void WhiteForest::searchItems()
     progressBar->setValue(0);
 
     WhiteForestGenerator generator(searcherInitial->value(), searcherMax->value(), residents, *currentProfile, requiredItems);
-    auto *searcher = new Searcher5<WhiteForestGenerator, WhiteForestItemState>(generator, *currentProfile);
+    auto *searcher = new Searcher5<WhiteForestGenerator, WhiteForestItemState>(generator, *currentProfile, minTime, maxTime);
     searcher->setMaxProgress(searcher->getMaxProgress(start, end));
     progressBar->setMaximum(100);
 

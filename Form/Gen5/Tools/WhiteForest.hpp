@@ -15,6 +15,7 @@ class QPushButton;
 class QSpinBox;
 class QStandardItemModel;
 class QTabWidget;
+class QTimeEdit;
 class TableView;
 
 class WhiteForest final : public QWidget
@@ -48,6 +49,8 @@ private:
     QSpinBox *searcherMax;
     DateEdit *searcherStartDate;
     DateEdit *searcherEndDate;
+    QTimeEdit *searcherTimeMin;
+    QTimeEdit *searcherTimeMax;
     QPushButton *searchButton;
     QPushButton *cancelButton;
     QProgressBar *progressBar;
