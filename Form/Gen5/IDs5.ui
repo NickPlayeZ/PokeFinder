@@ -139,7 +139,7 @@
       <item row="6" column="1">
        <widget class="TextBox" name="textBoxMaxAdvances">
         <property name="text">
-         <string notr="true">100</string>
+         <string notr="true">20</string>
         </property>
        </widget>
       </item>
@@ -253,7 +253,7 @@
       <item row="5" column="1" colspan="2">
        <widget class="TextBox" name="textBoxSeedFinderMaxAdvances">
         <property name="text">
-         <string notr="true">100</string>
+         <string notr="true">20</string>
         </property>
        </widget>
       </item>
