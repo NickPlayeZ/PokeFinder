@@ -36,7 +36,7 @@ namespace AdjacentSeedsCalculator
      * @param minIVAdvance Minimum IV advances
      * @param maxIVAdvance Maximum IV advances
      * @param seconds Second search range
-     * @param roamer Whether encounter is roamer or not
+     * @param type Encounter type
      * @param buttons Current button presses
      * @param dateTime Starting date/time
      * @param minIVs Minimum IVs
@@ -44,7 +44,7 @@ namespace AdjacentSeedsCalculator
      * @param vcounts VCounts to search
      * @param profile Profile information
      */
-    std::vector<AdjacentSeedsState> generate(u32 minIVAdvance, u32 maxIVAdvance, int seconds, bool roamer, Buttons buttons,
+    std::vector<AdjacentSeedsState> generate(u32 minIVAdvance, u32 maxIVAdvance, int seconds, AdjacentSeedType type, Buttons buttons,
                                              const DateTime &dateTime, const std::array<u8, 6> &minIVs, const std::array<u8, 6> &maxIVs,
                                              const std::vector<u8> &vcounts, const Profile5 &profile);
 

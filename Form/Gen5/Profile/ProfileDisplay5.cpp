@@ -92,16 +92,17 @@ void ProfileDisplay5::addControls(QWidget *topWidget, QWidget *bottomWidget)
     ui->gridLayout->addWidget(bottomWidget, 1, column);
 }
 
-void ProfileDisplay5::setProfile(const Profile5 &profile)
+bool ProfileDisplay5::setProfile(const Profile5 &profile)
 {
     for (int i = 0; i < profiles.size(); i++)
     {
         if (profiles[i] == profile)
         {
             ui->comboBoxProfiles->setCurrentIndex(i);
-            break;
+            return true;
         }
     }
+    return false;
 }
 
 void ProfileDisplay5::setup(const QString &prefix, Game filter)

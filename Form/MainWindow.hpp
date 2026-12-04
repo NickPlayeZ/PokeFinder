@@ -21,7 +21,9 @@
 #define MAINWINDOW_HPP
 
 #include <QMainWindow>
+#include <QPointer>
 
+class AdjacentSeeds;
 class Eggs3;
 class GameCube;
 class IDs3;
@@ -43,6 +45,7 @@ class IDs5;
 class Phenomenon;
 class Static5;
 class Wild5;
+class WhiteForest;
 class Eggs8;
 class Event8;
 class IDs8;
@@ -127,6 +130,7 @@ private:
     Phenomenon *phenomenon = nullptr;
     Static5 *static5 = nullptr;
     Wild5 *wild5 = nullptr;
+    QPointer<WhiteForest> whiteForest;
 
     // Gen 8
     Eggs8 *egg8 = nullptr;
@@ -150,6 +154,7 @@ private:
      * @return Byte array of downloaded \p url
      */
     QByteArray downloadFile(const QString &url) const;
+    void connectAdjacentSeeds(AdjacentSeeds *window);
 
 private slots:
     // Gen 3
@@ -314,7 +319,7 @@ private slots:
     /**
      * @brief Opens the Gen 5 Adjacent Seed Tool window
      */
-    void openAdjacentSeed() const;
+    void openAdjacentSeed();
 
     /**
      * @brief Opens the Gen 5 IV Cache Finder window
@@ -336,7 +341,7 @@ private slots:
      */
     void openSHA1CacheFinder() const;
 
-    void openWhiteForest() const;
+    void openWhiteForest();
 
     // Gen 8
     /**

@@ -33,6 +33,7 @@ QVariant AdjacentSeedsModel::data(const QModelIndex &index, int role) const
     if (role == Qt::DisplayRole)
     {
         const auto &state = model[index.row()];
+        const auto &ivData = state.getIVData();
         switch (index.column())
         {
         case 0:
@@ -44,14 +45,14 @@ QVariant AdjacentSeedsModel::data(const QModelIndex &index, int role) const
         case 3:
             return QString::number(state.getVCount(), 16).toUpper();
         case 4:
-            return state.getIVAdvance();
+            return ivData ? QVariant(ivData->advance) : QVariant(QStringLiteral("-"));
         case 5:
         case 6:
         case 7:
         case 8:
         case 9:
         case 10:
-            return state.getIV(index.column() - 5);
+            return ivData ? QVariant(ivData->values[index.column() - 5]) : QVariant(QStringLiteral("-"));
         }
     }
     else if (role == Qt::UserRole)

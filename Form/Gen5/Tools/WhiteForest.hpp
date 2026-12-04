@@ -2,6 +2,7 @@
 #define WHITEFOREST_HPP
 
 #include <Core/Global.hpp>
+#include <Form/Gen5/Tools/AdjacentSeeds.hpp>
 #include <QWidget>
 #include <array>
 
@@ -22,11 +23,13 @@ class WhiteForest final : public QWidget
 {
     Q_OBJECT
 signals:
+    void adjacentSeedsOpened(AdjacentSeeds *window);
     void profilesChanged(int);
 
 public:
     WhiteForest(QWidget *parent = nullptr);
     bool hasProfiles() const;
+    void highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last);
 
 public slots:
     void updateProfiles();

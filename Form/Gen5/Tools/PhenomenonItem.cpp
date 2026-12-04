@@ -284,7 +284,8 @@ void PhenomenonItem::openAdjacentSeeds()
     }
 
     const auto &state = searcherModel->getItem(index.row());
-    auto *window = new AdjacentSeeds(false, state.getButtons(), state.getDateTime(), *currentProfile);
+    auto *window = new AdjacentSeeds(AdjacentSeedType::Normal, state.getButtons(), state.getDateTime(), *currentProfile);
+    emit adjacentSeedsOpened(window);
     window->show();
 }
 

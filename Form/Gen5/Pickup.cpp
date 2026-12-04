@@ -129,8 +129,11 @@ Pickup::Pickup(QWidget *parent) : QWidget(parent), ui(new Ui::Pickup)
     ui->tableViewSearcher->setModel(proxyModel);
 
     auto *goToGenerator = ui->tableViewSearcher->addAction(tr("Go to Generator"));
-    ui->tableViewSearcher->setPrimaryAction(goToGenerator);
+    ui->tableViewSearcher->setSecondaryAction(goToGenerator);
     connect(goToGenerator, &QAction::triggered, this, &Pickup::goToGenerator);
+    auto *adjacentSeeds = ui->tableViewSearcher->addAction(tr("Adjacent Seeds"));
+    ui->tableViewSearcher->setPrimaryAction(adjacentSeeds);
+    connect(adjacentSeeds, &QAction::triggered, this, &Pickup::openAdjacentSeeds);
     auto *removeTargetMark = ui->tableViewGenerator->addAction(tr("Remove target Mark"));
     ui->tableViewGenerator->setRemoveTargetAction(removeTargetMark);
     connect(removeTargetMark, &QAction::triggered, ui->tableViewGenerator, &TableView::clearTargetAdvance);
@@ -568,6 +571,36 @@ void Pickup::search()
     timer->start(1000);
 }
 
+void Pickup::openAdjacentSeeds()
+{
+    const QModelIndex index = proxyModel->mapToSource(ui->tableViewSearcher->currentIndex());
+    if (!currentProfile || !index.isValid()) return;
+
+    const auto &result = searcherModel->getItem(index.row());
+    auto *window = new AdjacentSeeds(AdjacentSeedType::Normal, result.getButtons(), result.getDateTime(), *currentProfile);
+    emit adjacentSeedsOpened(window);
+    window->show();
+}
+
+void Pickup::highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last)
+{
+    if (!ResultToGenerator5::selectHighlightProfile(ui->profileDisplay, profile))
+    {
+        return;
+    }
+
+    if (currentProfile && ResultToGenerator5::prepareSeedHighlight(
+                              seed, first, last, *currentProfile, ui->textBoxGeneratorSeed, ui->textBoxGeneratorInitialAdvances,
+                              ui->textBoxGeneratorMaxAdvances, ui->tableViewGenerator))
+    {
+        ui->tabRNGSelector->setCurrentIndex(0);
+        generate();
+        ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
+        raise();
+        activateWindow();
+    }
+}
+
 void Pickup::goToGenerator()
 {
     if (!ui->tableViewSearcher->currentIndex().isValid()) return;
@@ -582,6 +615,7 @@ void Pickup::goToGenerator()
         QString::number(ResultToGenerator5::getMaxAdvances(result.getInitialSeed(), state.getAdvances(), 10, *currentProfile)));
     ui->tableViewGenerator->setTargetAdvance(state.getAdvances());
     generate();
+    ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
 }
 
 void Pickup::profileChanged(const Profile5 &profile)

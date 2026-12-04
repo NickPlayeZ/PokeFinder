@@ -585,8 +585,32 @@ void WhiteForest::showAdjacentSeeds()
 
     const DateTime dateTime = seedItem->data(Qt::UserRole + 2).value<DateTime>();
     const auto buttons = static_cast<Buttons>(seedItem->data(Qt::UserRole + 3).toUInt());
-    auto *window = new AdjacentSeeds(false, buttons, dateTime, *currentProfile);
+    auto *window = new AdjacentSeeds(AdjacentSeedType::Normal, buttons, dateTime, *currentProfile);
+    emit adjacentSeedsOpened(window);
     window->show();
+}
+
+void WhiteForest::highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last)
+{
+    if (!ResultToGenerator5::selectHighlightProfile(profileDisplay, profile))
+    {
+        return;
+    }
+
+    if (!currentProfile) return;
+    const auto range = ResultToGenerator5::expandAdvanceRange(seed, first, last, *currentProfile, itemInitial->value(),
+                                                             itemMax->value(), this);
+    if (!range) return;
+
+    itemSeed->setText(QString::number(seed, 16).toUpper());
+    itemInitial->setValue(range->first);
+    itemMax->setValue(range->second);
+    ResultToGenerator5::markAdvanceRange(generatorTable, first, last);
+    tabs->setCurrentIndex(0);
+    generateItems();
+    ResultToGenerator5::scrollToFirstMarkedAdvance(generatorTable);
+    raise();
+    activateWindow();
 }
 
 void WhiteForest::goToGenerator()
@@ -610,4 +634,5 @@ void WhiteForest::goToGenerator()
     tabs->setCurrentIndex(0);
     generateItems();
     generatorTable->setTargetAdvance(advances);
+    ResultToGenerator5::scrollToFirstMarkedAdvance(generatorTable);
 }

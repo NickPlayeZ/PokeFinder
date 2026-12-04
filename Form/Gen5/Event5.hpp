@@ -20,6 +20,7 @@
 #ifndef EVENT5_HPP
 #define EVENT5_HPP
 
+#include <Form/Gen5/Tools/AdjacentSeeds.hpp>
 #include <QWidget>
 
 class EventGeneratorModel5;
@@ -44,6 +45,7 @@ signals:
      * @brief Emits that the profiles have been changed
      */
     void profilesChanged(int);
+    void adjacentSeedsOpened(AdjacentSeeds *window);
 
 public:
     /**
@@ -65,6 +67,7 @@ public:
      * @return false 0 profiles exist
      */
     bool hasProfiles() const;
+    void highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last);
 
 public slots:
     /**
@@ -100,6 +103,7 @@ private slots:
      */
     void generate();
     void goToGenerator();
+    void openAdjacentSeeds();
 
     /**
      * @brief Reads in settings from a imported wondercard file

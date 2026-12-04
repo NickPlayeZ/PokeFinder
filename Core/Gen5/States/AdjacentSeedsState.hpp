@@ -23,21 +23,34 @@
 #include <Core/Global.hpp>
 #include <Core/Util/DateTime.hpp>
 #include <array>
+#include <optional>
 
 enum class Buttons : u16;
+
+enum class AdjacentSeedType : u8
+{
+    Normal,
+    Roamer,
+    Other
+};
 
 class AdjacentSeedsState
 {
 public:
-    AdjacentSeedsState(u64 seed, const DateTime &dateTime, Buttons buttons, u16 timer0, u8 vcount, u32 ivAdvance,
-                      const std::array<u8, 6> &ivs, u32 pidAdvance, bool target) :
+    struct IVData
+    {
+        u32 advance;
+        std::array<u8, 6> values;
+    };
+
+    AdjacentSeedsState(u64 seed, const DateTime &dateTime, Buttons buttons, u16 timer0, u8 vcount,
+                       const std::optional<IVData> &ivData, u32 pidAdvance, bool target) :
         seed(seed),
         dateTime(dateTime),
         buttons(buttons),
         timer0(timer0),
         vcount(vcount),
-        ivAdvance(ivAdvance),
-        ivs(ivs),
+        ivData(ivData),
         pidAdvance(pidAdvance),
         target(target)
     {
@@ -53,14 +66,9 @@ public:
         return dateTime;
     }
 
-    u8 getIV(u8 index) const
+    const std::optional<IVData> &getIVData() const
     {
-        return ivs[index];
-    }
-
-    u32 getIVAdvance() const
-    {
-        return ivAdvance;
+        return ivData;
     }
 
     u32 getPIDAdvance() const
@@ -94,8 +102,7 @@ private:
     Buttons buttons;
     u16 timer0;
     u8 vcount;
-    u32 ivAdvance;
-    std::array<u8, 6> ivs;
+    std::optional<IVData> ivData;
     u32 pidAdvance;
     bool target;
 };

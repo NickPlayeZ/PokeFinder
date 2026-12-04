@@ -297,6 +297,7 @@ void Static5::goToGenerator()
     if (power >= 0) ui->comboBoxGeneratorLuckyPower->setCurrentIndex(power);
     ui->tableViewGenerator->setTargetAdvance(state.getAdvances());
     generate();
+    ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
 }
 
 void Static5::generatorCategoryIndexChanged(int index)
@@ -349,8 +350,29 @@ void Static5::openAdjacentSeeds()
     const StaticTemplate5 *staticTemplate
         = Encounters5::getStaticEncounter(ui->comboBoxSearcherCategory->currentIndex(), ui->comboBoxSearcherPokemon->getCurrentInt());
 
-    auto *window = new AdjacentSeeds(staticTemplate->getRoamer(), state.getButtons(), state.getDateTime(), *currentProfile);
+    const auto type = staticTemplate->getRoamer() ? AdjacentSeedType::Roamer : AdjacentSeedType::Normal;
+    auto *window = new AdjacentSeeds(type, state.getButtons(), state.getDateTime(), *currentProfile);
+    emit adjacentSeedsOpened(window);
     window->show();
+}
+
+void Static5::highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last)
+{
+    if (!ResultToGenerator5::selectHighlightProfile(ui->profileDisplay, profile))
+    {
+        return;
+    }
+
+    if (currentProfile && ResultToGenerator5::prepareSeedHighlight(
+                              seed, first, last, *currentProfile, ui->textBoxGeneratorSeed, ui->textBoxGeneratorInitialAdvances,
+                              ui->textBoxGeneratorMaxAdvances, ui->tableViewGenerator))
+    {
+        ui->tabRNGSelector->setCurrentIndex(0);
+        generate();
+        ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
+        raise();
+        activateWindow();
+    }
 }
 
 void Static5::openAdvanceFinder()

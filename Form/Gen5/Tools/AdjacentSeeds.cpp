@@ -23,19 +23,22 @@
 #include <Core/Enum/Game.hpp>
 #include <Core/Gen5/Profile5.hpp>
 #include <Core/Gen5/Tools/AdjacentSeedsCalculator.hpp>
+#include <Core/RNG/LCRNG64.hpp>
 #include <Core/Util/DateTime.hpp>
 #include <Core/Util/Translator.hpp>
 #include <Form/Gen5/Profile/ProfileManager5.hpp>
+#include <Form/Util/AdvanceFinder.hpp>
 #include <Form/Util/IVCalculator.hpp>
 #include <Model/Gen5/AdjacentSeedsModel.hpp>
 #include <Model/SortFilterProxyModel.hpp>
+#include <QMetaMethod>
+#include <QSet>
 #include <QSettings>
 #include <QStyleOptionViewItem>
 #include <QStyledItemDelegate>
+#include <algorithm>
 
 static const QString settingPrefix = QStringLiteral("adjacentSeeds");
-
-constexpr u32 roamerIndex = 1;
 
 class TargetRowDelegate : public QStyledItemDelegate
 {
@@ -90,6 +93,15 @@ AdjacentSeeds::AdjacentSeeds(QWidget *parent) : QWidget(parent), ui(new Ui::Adja
     connect(ui->profileDisplay, &ProfileDisplay5::profileChanged, this, &AdjacentSeeds::profileChanged);
     connect(ui->profileDisplay, &ProfileDisplay5::profilesChanged, this, &AdjacentSeeds::profilesChanged);
     connect(ui->pushButtonGenerate, &QPushButton::clicked, this, &AdjacentSeeds::generate);
+    connect(ui->pushButtonFindSeed, &QPushButton::clicked, this, &AdjacentSeeds::findSeed);
+    connect(ui->comboBoxMethod, &QComboBox::currentIndexChanged, this, [this](int index) {
+        const bool usesIVs = index != static_cast<int>(AdjacentSeedType::Other);
+        ui->ivFilter->setEnabled(usesIVs);
+        ui->labelMinIVAdvance->setEnabled(usesIVs);
+        ui->textBoxMinIVAdvance->setEnabled(usesIVs);
+        ui->labelMaxIVAdvance->setEnabled(usesIVs);
+        ui->textBoxMaxIVAdvance->setEnabled(usesIVs);
+    });
     connect(ui->checkBoxTwoVCounts, &QCheckBox::toggled, ui->labelOtherVCount, &QLabel::setEnabled);
     connect(ui->checkBoxTwoVCounts, &QCheckBox::toggled, ui->textBoxOtherVCount, &TextBox::setEnabled);
     connect(ui->comboBoxPreviewMode, &QComboBox::currentIndexChanged, this, &AdjacentSeeds::updatePreview);
@@ -98,13 +110,10 @@ AdjacentSeeds::AdjacentSeeds(QWidget *parent) : QWidget(parent), ui(new Ui::Adja
     updateProfiles();
 }
 
-AdjacentSeeds::AdjacentSeeds(bool roamer, Buttons buttons, const DateTime &dateTime, const Profile5 &profile, QWidget *parent) :
+AdjacentSeeds::AdjacentSeeds(AdjacentSeedType type, Buttons buttons, const DateTime &dateTime, const Profile5 &profile, QWidget *parent) :
     AdjacentSeeds(parent)
 {
-    if (roamer)
-    {
-        ui->comboBoxMethod->setCurrentIndex(roamerIndex);
-    }
+    ui->comboBoxMethod->setCurrentIndex(static_cast<int>(type));
     ui->checkListKeypresses->setEnum(buttons);
     ui->profileDisplay->setProfile(profile);
     ui->dateTimeEdit->setDateTime(dateTime);
@@ -136,7 +145,9 @@ void AdjacentSeeds::updateProfiles()
 
 void AdjacentSeeds::generate()
 {
-    if (!ui->ivFilter->isValid())
+    const auto type = static_cast<AdjacentSeedType>(ui->comboBoxMethod->currentIndex());
+    const bool usesIVs = type != AdjacentSeedType::Other;
+    if (!currentProfile || (usesIVs && !ui->ivFilter->isValid()))
     {
         return;
     }
@@ -144,10 +155,9 @@ void AdjacentSeeds::generate()
     ui->tableView->horizontalHeader()->setSortIndicator(-1, Qt::AscendingOrder);
     model->clearModel();
 
-    u32 initialIVAdvance = ui->textBoxMinIVAdvance->getUInt();
-    u32 maxIVAdvance = initialIVAdvance + ui->textBoxMaxIVAdvance->getUInt();
+    u32 initialIVAdvance = usesIVs ? ui->textBoxMinIVAdvance->getUInt() : 0;
+    u32 maxIVAdvance = usesIVs ? initialIVAdvance + ui->textBoxMaxIVAdvance->getUInt() : 0;
     int seconds = ui->spinBoxSeconds->value();
-    bool roamer = ui->comboBoxMethod->currentIndex() == roamerIndex;
     auto minIVs = ui->ivFilter->getMinIVs();
     auto maxIVs = ui->ivFilter->getMaxIVs();
     auto buttons = ui->checkListKeypresses->getEnum<Buttons>();
@@ -163,9 +173,11 @@ void AdjacentSeeds::generate()
         }
     }
 
-    auto states = AdjacentSeedsCalculator::generate(initialIVAdvance, maxIVAdvance, seconds, roamer, buttons, dateTime, minIVs, maxIVs,
+    auto states = AdjacentSeedsCalculator::generate(initialIVAdvance, maxIVAdvance, seconds, type, buttons, dateTime, minIVs, maxIVs,
                                                     vcounts, *currentProfile);
+    generatedProfile = *currentProfile;
     model->addItems(states);
+    ui->pushButtonFindSeed->setEnabled(proxyModel->rowCount() > 0);
 
     if (model->rowCount() > 0)
     {
@@ -183,6 +195,72 @@ void AdjacentSeeds::generate()
     }
 
     updatePreview();
+}
+
+void AdjacentSeeds::findSeed()
+{
+    QSet<u64> seenSeeds;
+    std::vector<AdvanceFinder::SeedCandidate> candidates;
+    for (int row = 0; row < proxyModel->rowCount(); row++)
+    {
+        const QModelIndex index = proxyModel->index(row, 0);
+        const auto &state = model->getItem(proxyModel->mapToSource(index).row());
+        const u64 seed = state.getSeed();
+        if (seenSeeds.contains(seed))
+        {
+            continue;
+        }
+        seenSeeds.insert(seed);
+
+        auto &candidate = candidates.emplace_back();
+        candidate.index = index;
+        candidate.seed = seed;
+        candidate.initialAdvance = state.getPIDAdvance();
+        BWRNG chatotRng(seed, candidate.initialAdvance);
+        BWRNG needleRng = chatotRng;
+        for (int i = 0; i < AdvanceFinder::SeedCandidate::previewCount; i++)
+        {
+            candidate.pitches[i] = chatotRng.nextUInt(0x1fff) / 82;
+            candidate.needles[i] = needleRng.nextUInt(8);
+        }
+    }
+
+    if (candidates.empty() || !generatedProfile)
+    {
+        return;
+    }
+
+    auto *finder = new AdvanceFinder(proxyModel, ui->tableView, &*generatedProfile, this, std::move(candidates));
+    if (isSignalConnected(QMetaMethod::fromSignal(&AdjacentSeeds::highlightInGenerator)))
+    {
+        std::array destinations {
+            std::pair(tr("Eggs"), GeneratorTarget::Eggs),
+            std::pair(tr("Event"), GeneratorTarget::Event),
+            std::pair(tr("Hidden Grotto Pokémon"), GeneratorTarget::HiddenGrottoPokemon),
+            std::pair(tr("Hidden Grotto Spawn"), GeneratorTarget::HiddenGrottoSpawn),
+            std::pair(tr("Phenomenon"), GeneratorTarget::Phenomenon),
+            std::pair(tr("Pickup"), GeneratorTarget::Pickup),
+            std::pair(tr("Static"), GeneratorTarget::Static),
+            std::pair(tr("White Forest Items"), GeneratorTarget::WhiteForestItems),
+            std::pair(tr("Wild"), GeneratorTarget::Wild)
+        };
+        std::ranges::sort(destinations, [](const auto &left, const auto &right) {
+            return QString::localeAwareCompare(left.first, right.first) < 0;
+        });
+
+        QStringList labels;
+        for (const auto &destination : destinations)
+        {
+            labels.append(destination.first);
+        }
+        finder->enableGeneratorHighlight(labels);
+        connect(finder, &AdvanceFinder::highlightInGenerator, this,
+                [this, destinations, profile = *generatedProfile](int index, u64 seed, u32 first, u32 last) {
+                    emit highlightInGenerator(destinations[index].second, profile, seed, first, last);
+                });
+    }
+    connect(model, &QAbstractItemModel::rowsAboutToBeRemoved, finder, &QWidget::close);
+    finder->show();
 }
 
 void AdjacentSeeds::profileChanged(const Profile5 &profile)

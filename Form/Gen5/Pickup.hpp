@@ -22,6 +22,7 @@
 
 #include <Core/Gen5/EncounterArea5.hpp>
 #include <Core/Gen5/Generators/PickupGenerator.hpp>
+#include <Form/Gen5/Tools/AdjacentSeeds.hpp>
 #include <QWidget>
 #include <array>
 #include <vector>
@@ -46,12 +47,14 @@ class Pickup : public QWidget
     Q_OBJECT
 signals:
     void profilesChanged(int);
+    void adjacentSeedsOpened(AdjacentSeeds *window);
 
 public:
     Pickup(QWidget *parent = nullptr);
     ~Pickup() override;
 
     bool hasProfiles() const;
+    void highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last);
 
 public slots:
     void updateProfiles();
@@ -88,6 +91,7 @@ private:
 private slots:
     void generate();
     void goToGenerator();
+    void openAdjacentSeeds();
     void search();
     void profileChanged(const Profile5 &profile);
     void transferSettings(int index);

@@ -20,6 +20,8 @@
 #ifndef STATIC5_HPP
 #define STATIC5_HPP
 
+#include <Core/Global.hpp>
+#include <Form/Gen5/Tools/AdjacentSeeds.hpp>
 #include <QWidget>
 
 class IVCache;
@@ -28,6 +30,7 @@ class SHA1Cache;
 class SortFilterProxyModel;
 class StaticGeneratorModel5;
 class StaticSearcherModel5;
+
 
 namespace Ui
 {
@@ -41,6 +44,7 @@ class Static5 final : public QWidget
 {
     Q_OBJECT
 signals:
+    void adjacentSeedsOpened(AdjacentSeeds *window);
     /**
      * @brief Emits that the profiles have been changed
      */
@@ -66,6 +70,7 @@ public:
      * @return false 0 profiles exist
      */
     bool hasProfiles() const;
+    void highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last);
 
     /**
      * @brief Reloads profiles

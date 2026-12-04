@@ -21,7 +21,10 @@
 #define ADJACENTSEEDS_HPP
 
 #include <Core/Global.hpp>
+#include <Core/Gen5/States/AdjacentSeedsState.hpp>
+#include <Core/Gen5/Profile5.hpp>
 #include <QWidget>
+#include <optional>
 
 class AdjacentSeedsModel;
 class DateTime;
@@ -40,13 +43,20 @@ namespace Ui
 class AdjacentSeeds final : public QWidget
 {
     Q_OBJECT
-signals:
-    /**
-     * @brief Emits that the profiles have been changed
-     */
-    void profilesChanged(int);
-
 public:
+    enum class GeneratorTarget
+    {
+        Eggs,
+        Event,
+        HiddenGrottoPokemon,
+        HiddenGrottoSpawn,
+        Phenomenon,
+        Pickup,
+        Static,
+        WhiteForestItems,
+        Wild
+    };
+
     /**
      * @brief Construct a new AdjacentSeeds object
      *
@@ -57,13 +67,13 @@ public:
     /**
      * @brief Construct a new AdjacentSeeds object
      *
-     * @param roamer Whether encounter is roamer or not
+     * @param type Encounter type
      * @param buttons Current button presses
      * @param dateTime Starting date/time
      * @param profile Profile information
      * @param parent Parent widget, which takes memory ownership
      */
-    AdjacentSeeds(bool roamer, Buttons buttons, const DateTime &dateTime, const Profile5 &profile, QWidget *parent = nullptr);
+    AdjacentSeeds(AdjacentSeedType type, Buttons buttons, const DateTime &dateTime, const Profile5 &profile, QWidget *parent = nullptr);
 
     /**
      * @brief Destroy the AdjacentSeeds object
@@ -78,6 +88,10 @@ public:
      */
     bool hasProfiles() const;
 
+signals:
+    void profilesChanged(int);
+    void highlightInGenerator(GeneratorTarget target, const Profile5 &profile, u64 seed, u32 firstAdvance, u32 lastAdvance);
+
 public slots:
     /**
      * @brief Reloads profiles
@@ -88,7 +102,8 @@ private:
     Ui::AdjacentSeeds *ui;
 
     AdjacentSeedsModel *model;
-    const Profile5 *currentProfile;
+    const Profile5 *currentProfile = nullptr;
+    std::optional<Profile5> generatedProfile;
     SortFilterProxyModel *proxyModel;
 
 private slots:
@@ -96,6 +111,8 @@ private slots:
      * @brief Generates adjacent seeds from a date/time and keypresses
      */
     void generate();
+
+    void findSeed();
 
     /**
      * @brief Updates showing profile related information

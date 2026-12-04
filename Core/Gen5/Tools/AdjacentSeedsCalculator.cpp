@@ -36,7 +36,7 @@ static u8 gen(MT &rng)
 
 namespace AdjacentSeedsCalculator
 {
-    std::vector<AdjacentSeedsState> generate(u32 minIVAdvance, u32 maxIVAdvance, int seconds, bool roamer, Buttons buttons,
+    std::vector<AdjacentSeedsState> generate(u32 minIVAdvance, u32 maxIVAdvance, int seconds, AdjacentSeedType type, Buttons buttons,
                                              const DateTime &dateTime, const std::array<u8, 6> &minIVs, const std::array<u8, 6> &maxIVs,
                                              const std::vector<u8> &vcounts, const Profile5 &profile)
     {
@@ -44,6 +44,7 @@ namespace AdjacentSeedsCalculator
         u32 timer0Max = profile.getTimer0Max() + 1;
 
         bool bw = (profile.getVersion() & Game::BW) != Game::None;
+        const bool roamer = type == AdjacentSeedType::Roamer;
         u32 initial = minIVAdvance + (bw ? 0 : 2) + (roamer ? 1 : 0);
 
         SHA1 sha(profile);
@@ -71,6 +72,14 @@ namespace AdjacentSeedsCalculator
                     sha.setTimer0(timer0, vcount);
                     auto alpha = sha.precompute();
                     u64 seed = sha.hashSeed(alpha);
+                    const bool target = offset == dateTime && timer0 == profile.getTimer0Min() && vcount == profile.getVCount();
+
+                    if (type == AdjacentSeedType::Other)
+                    {
+                        states.emplace_back(seed, offset, buttons, static_cast<u16>(timer0), vcount, std::nullopt,
+                                            Utilities5::initialAdvances(seed, profile), target);
+                        continue;
+                    }
 
                     RNGList<u8, MT, 8, gen> rngList(seed >> 32, initial);
                     for (u32 ivAdvance = minIVAdvance; ivAdvance <= maxIVAdvance; ivAdvance++, rngList.advanceState())
@@ -99,10 +108,9 @@ namespace AdjacentSeedsCalculator
                         });
                         if (flag)
                         {
-                            states.emplace_back(seed, offset, buttons, static_cast<u16>(timer0), vcount, ivAdvance, ivs,
-                                                Utilities5::initialAdvances(seed, profile),
-                                                offset == dateTime && timer0 == profile.getTimer0Min()
-                                                    && vcount == profile.getVCount() && ivAdvance == minIVAdvance);
+                            states.emplace_back(seed, offset, buttons, static_cast<u16>(timer0), vcount,
+                                                AdjacentSeedsState::IVData { ivAdvance, ivs }, Utilities5::initialAdvances(seed, profile),
+                                                target && ivAdvance == minIVAdvance);
                         }
                     }
                 }

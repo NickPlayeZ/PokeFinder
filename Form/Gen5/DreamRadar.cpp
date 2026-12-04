@@ -30,6 +30,7 @@
 #include <Core/Util/Translator.hpp>
 #include <Form/Controls/Controls.hpp>
 #include <Form/Gen5/Profile/ProfileManager5.hpp>
+#include <Form/Gen5/ResultToGenerator.hpp>
 #include <Model/Gen5/DreamRadarModel.hpp>
 #include <Model/SortFilterProxyModel.hpp>
 #include <QAction>
@@ -417,6 +418,7 @@ void DreamRadar::goToGenerator()
     ui->textBoxGeneratorMaxAdvances->setText(QString::number(static_cast<u64>(state.getAdvances()) + 10));
     ui->tableViewGenerator->setTargetAdvance(state.getAdvances());
     generate();
+    ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
 }
 
 void DreamRadar::transferFilters(int index)

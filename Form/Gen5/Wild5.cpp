@@ -850,6 +850,7 @@ void Wild5::goToGenerator()
     updateGeneratorPassPowerActions(ui->comboBoxGeneratorLuckyPower, (currentProfile->getVersion() & Game::BW) != Game::None);
     ui->tableViewGenerator->setTargetAdvance(state.getAdvances());
     generate();
+    ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
 }
 
 void Wild5::generatorEncounterIndexChanged(int index)
@@ -978,8 +979,28 @@ void Wild5::openAdjacentSeeds()
     QModelIndex index = proxyModel->mapToSource(ui->tableViewSearcher->currentIndex());
     const auto &state = searcherModel->getItem(index.row());
 
-    auto *window = new AdjacentSeeds(false, state.getButtons(), state.getDateTime(), *currentProfile);
+    auto *window = new AdjacentSeeds(AdjacentSeedType::Normal, state.getButtons(), state.getDateTime(), *currentProfile);
+    emit adjacentSeedsOpened(window);
     window->show();
+}
+
+void Wild5::highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last)
+{
+    if (!ResultToGenerator5::selectHighlightProfile(ui->profileDisplay, profile))
+    {
+        return;
+    }
+
+    if (currentProfile && ResultToGenerator5::prepareSeedHighlight(
+                              seed, first, last, *currentProfile, ui->textBoxGeneratorSeed, ui->textBoxGeneratorInitialAdvances,
+                              ui->textBoxGeneratorMaxAdvances, ui->tableViewGenerator))
+    {
+        ui->tabRNGSelector->setCurrentIndex(0);
+        generate();
+        ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
+        raise();
+        activateWindow();
+    }
 }
 
 void Wild5::openAdvanceFinder()

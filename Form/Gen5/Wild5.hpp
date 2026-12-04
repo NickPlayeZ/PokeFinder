@@ -20,6 +20,8 @@
 #ifndef WILD5_HPP
 #define WILD5_HPP
 
+#include <Core/Global.hpp>
+#include <Form/Gen5/Tools/AdjacentSeeds.hpp>
 #include <QWidget>
 
 class EncounterArea5;
@@ -29,6 +31,7 @@ class SHA1Cache;
 class SortFilterProxyModel;
 class WildGeneratorModel5;
 class WildSearcherModel5;
+
 
 namespace Ui
 {
@@ -42,6 +45,7 @@ class Wild5 final : public QWidget
 {
     Q_OBJECT
 signals:
+    void adjacentSeedsOpened(AdjacentSeeds *window);
     /**
      * @brief Emits that the profiles have been changed
      */
@@ -67,6 +71,7 @@ public:
      * @return false 0 profiles exist
      */
     bool hasProfiles() const;
+    void highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last);
 
 public slots:
     /**

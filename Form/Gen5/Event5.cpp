@@ -83,8 +83,11 @@ Event5::Event5(QWidget *parent) : QWidget(parent), ui(new Ui::Event5)
     ui->tableViewGenerator->setRemoveTargetAction(removeTargetMark);
     connect(removeTargetMark, &QAction::triggered, ui->tableViewGenerator, &TableView::clearTargetAdvance);
     auto *goToGenerator = ui->tableViewSearcher->addAction(tr("Go to Generator"));
-    ui->tableViewSearcher->setPrimaryAction(goToGenerator);
+    ui->tableViewSearcher->setSecondaryAction(goToGenerator);
     connect(goToGenerator, &QAction::triggered, this, &Event5::goToGenerator);
+    auto *adjacentSeeds = ui->tableViewSearcher->addAction(tr("Adjacent Seeds"));
+    ui->tableViewSearcher->setPrimaryAction(adjacentSeeds);
+    connect(adjacentSeeds, &QAction::triggered, this, &Event5::openAdjacentSeeds);
 
     ui->filterGenerator->disableControls(Controls::Height | Controls::Weight | Controls::Wild);
     ui->filterSearcher->disableControls(Controls::Height | Controls::Searcher | Controls::Weight | Controls::Wild);
@@ -207,6 +210,36 @@ void Event5::generate()
     generatorModel->addItems(states);
 }
 
+void Event5::openAdjacentSeeds()
+{
+    const QModelIndex index = proxyModel->mapToSource(ui->tableViewSearcher->currentIndex());
+    if (!currentProfile || !index.isValid()) return;
+
+    const auto &result = searcherModel->getItem(index.row());
+    auto *window = new AdjacentSeeds(AdjacentSeedType::Other, result.getButtons(), result.getDateTime(), *currentProfile);
+    emit adjacentSeedsOpened(window);
+    window->show();
+}
+
+void Event5::highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last)
+{
+    if (!ResultToGenerator5::selectHighlightProfile(ui->profileDisplay, profile))
+    {
+        return;
+    }
+
+    if (currentProfile && ResultToGenerator5::prepareSeedHighlight(
+                              seed, first, last, *currentProfile, ui->textBoxGeneratorSeed, ui->textBoxGeneratorInitialAdvances,
+                              ui->textBoxGeneratorMaxAdvances, ui->tableViewGenerator))
+    {
+        ui->tabRNGSelector->setCurrentIndex(0);
+        generate();
+        ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
+        raise();
+        activateWindow();
+    }
+}
+
 void Event5::goToGenerator()
 {
     if (!ui->tableViewSearcher->currentIndex().isValid()) return;
@@ -220,6 +253,7 @@ void Event5::goToGenerator()
         QString::number(ResultToGenerator5::getMaxAdvances(result.getInitialSeed(), state.getAdvances(), 10, *currentProfile)));
     ui->tableViewGenerator->setTargetAdvance(state.getAdvances());
     generate();
+    ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
 }
 
 void Event5::generatorImportEvent()

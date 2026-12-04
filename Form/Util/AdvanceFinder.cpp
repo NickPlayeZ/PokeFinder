@@ -23,11 +23,18 @@
 #include <Core/Parents/Profile.hpp>
 #include <Core/Util/AdvanceSearcher.hpp>
 #include <Core/Util/Translator.hpp>
+#include <Core/Util/Utilities.hpp>
 #include <Model/Gen4/IRNGProvider4.hpp>
 #include <Model/Gen5/IRNGProvider5.hpp>
 #include <Model/IndexFilterProxyModel.hpp>
+#include <QAction>
+#include <QItemSelectionModel>
+#include <QMenu>
+#include <QScrollBar>
 #include <QStyle>
 #include <QTabBar>
+#include <QTextCursor>
+#include <algorithm>
 #include <array>
 
 static QString getChatotTokenText(AdvanceSearcher::ChatotToken token)
@@ -67,8 +74,9 @@ static QString getChatotTokenText(AdvanceSearcher::ChatotToken token)
     return { };
 }
 
-AdvanceFinder::AdvanceFinder(QAbstractItemModel *sourceModel, QTableView *sourceTableView, const Profile *profile, QWidget *parent) :
-    QDialog(parent), ui(new Ui::AdvanceFinder), sourceTableView(sourceTableView)
+AdvanceFinder::AdvanceFinder(QAbstractItemModel *sourceModel, QTableView *sourceTableView, const Profile *profile, QWidget *parent,
+                             std::vector<SeedCandidate> candidates) :
+    QDialog(parent), ui(new Ui::AdvanceFinder), sourceTableView(sourceTableView), seedCandidates(std::move(candidates))
 {
     ui->setupUi(this);
     setAttribute(Qt::WA_QuitOnClose, false);
@@ -85,14 +93,35 @@ AdvanceFinder::AdvanceFinder(QAbstractItemModel *sourceModel, QTableView *source
         ui->tabWidget->setTabVisible(ui->tabWidget->indexOf(ui->tabCalls), false);
     }
 
-    if (callChatot == nullptr && chatotNeedle == nullptr)
+    if (callChatot == nullptr && chatotNeedle == nullptr && seedCandidates.empty())
     {
         ui->tabWidget->setTabVisible(ui->tabWidget->indexOf(ui->tabChatot), false);
     }
 
-    if (chatotNeedle == nullptr)
+    if (chatotNeedle == nullptr && seedCandidates.empty())
     {
         ui->tabWidget->setTabVisible(ui->tabWidget->indexOf(ui->tabNeedles), false);
+    }
+
+    ui->textEditPreview->setVisible(!seedCandidates.empty());
+    ui->scrollBarPreview->setVisible(!seedCandidates.empty());
+    if (!seedCandidates.empty())
+    {
+        ui->textEditPreview->setFixedHeight(ui->lineEditSequence->sizeHint().height());
+        auto *textScroll = ui->textEditPreview->horizontalScrollBar();
+        auto *previewScroll = ui->scrollBarPreview;
+        previewScroll->setFixedHeight(10);
+        previewScroll->setRange(textScroll->minimum(), textScroll->maximum());
+        connect(textScroll, &QScrollBar::rangeChanged, this, [this, previewScroll](int min, int max) {
+            previewScroll->setPageStep(ui->textEditPreview->viewport()->width());
+            previewScroll->setRange(min, max);
+        });
+        connect(textScroll, &QScrollBar::valueChanged, previewScroll, &QScrollBar::setValue);
+        connect(previewScroll, &QScrollBar::valueChanged, textScroll, &QScrollBar::setValue);
+        setWindowTitle(tr("Find Seed"));
+        ui->pushButtonJump->setText(tr("Jump to Result"));
+        ui->tabWidget->setCurrentWidget(ui->tabChatot);
+        connect(ui->tableView->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &AdvanceFinder::updateSeedPreview);
     }
 
     using ChatotToken = AdvanceSearcher::ChatotToken;
@@ -306,6 +335,12 @@ void AdvanceFinder::sequenceTextChanged(const QString &text)
 
 void AdvanceFinder::search()
 {
+    if (!seedCandidates.empty())
+    {
+        searchSeeds();
+        return;
+    }
+
     if (!sequenceValid)
     {
         model->setFilteredIndexes(QModelIndexList());
@@ -362,6 +397,145 @@ void AdvanceFinder::search()
 
     model->setFilteredIndexes(matches.size() <= 5 ? matches : std::vector<int>());
     ui->labelPossibleResults->setText(tr("Possible Results: %1").arg(matches.size()));
+}
+
+static std::vector<int> findSeedMatches(const AdvanceFinder::SeedCandidate &candidate, const std::vector<u8> &tokens,
+                                        const AdvanceSearcher::Sequence &needleSequence, bool useNeedles)
+{
+    const auto &values = useNeedles ? candidate.needles : candidate.pitches;
+    const auto getter = [&values](int row) { return values[row]; };
+    if (useNeedles)
+    {
+        return AdvanceSearcher::findMatches(AdvanceFinder::SeedCandidate::previewCount, needleSequence, getter);
+    }
+    return AdvanceSearcher::findChatotMatches(AdvanceFinder::SeedCandidate::previewCount, tokens, getter);
+}
+
+void AdvanceFinder::enableGeneratorHighlight(const QStringList &destinations)
+{
+    auto *menu = new QMenu(tr("Highlight in Generator"), ui->tableView);
+    ui->tableView->addAction(menu->menuAction());
+    ui->tableView->setPrimaryAction(menu->menuAction());
+    for (int i = 0; i < destinations.size(); i++)
+    {
+        auto *action = menu->addAction(destinations[i]);
+        connect(action, &QAction::triggered, this, [this, i] {
+            const auto *candidate = selectedSeedCandidate();
+            if (candidate == nullptr)
+            {
+                return;
+            }
+            if (const auto match = firstSeedMatch(*candidate))
+            {
+                const auto [first, last] = *match;
+                emit highlightInGenerator(i, candidate->seed, candidate->initialAdvance + first, candidate->initialAdvance + last);
+            }
+        });
+    }
+}
+
+const AdvanceFinder::SeedCandidate *AdvanceFinder::selectedSeedCandidate() const
+{
+    const QModelIndex current = ui->tableView->currentIndex();
+    const QPersistentModelIndex sourceIndex(model->mapToSource(current.siblingAtColumn(0)));
+    if (!sourceIndex.isValid())
+    {
+        return nullptr;
+    }
+    const auto candidate = std::ranges::find(seedCandidates, sourceIndex, &SeedCandidate::index);
+    return candidate == seedCandidates.end() ? nullptr : &*candidate;
+}
+
+std::optional<std::pair<int, int>> AdvanceFinder::firstSeedMatch(const SeedCandidate &candidate) const
+{
+    if (!sequenceValid || tokens.empty())
+    {
+        return std::nullopt;
+    }
+    const bool useNeedles = ui->tabWidget->currentWidget() == ui->tabNeedles;
+    const auto needleSequence = useNeedles ? AdvanceSearcher::getNeedleSequence(tokens) : AdvanceSearcher::Sequence {};
+    const auto matches = findSeedMatches(candidate, tokens, needleSequence, useNeedles);
+    if (matches.empty())
+    {
+        return std::nullopt;
+    }
+    return std::pair(matches.front() - static_cast<int>(tokens.size()) + 1, matches.front());
+}
+
+void AdvanceFinder::searchSeeds()
+{
+    const bool useNeedles = ui->tabWidget->currentWidget() == ui->tabNeedles;
+    const auto needleSequence = useNeedles ? AdvanceSearcher::getNeedleSequence(tokens) : AdvanceSearcher::Sequence {};
+
+    int count = 0;
+    QModelIndexList matches;
+    if (sequenceValid)
+    {
+        for (const auto &candidate : seedCandidates)
+        {
+            if (!candidate.index.isValid()
+                || (!tokens.empty() && findSeedMatches(candidate, tokens, needleSequence, useNeedles).empty()))
+            {
+                continue;
+            }
+
+            if (++count <= 5 && !tokens.empty())
+            {
+                matches.append(candidate.index);
+            }
+        }
+    }
+
+    if (count > 5)
+    {
+        matches.clear();
+    }
+    model->setFilteredIndexes(matches);
+    ui->labelPossibleResults->setText(tr("Possible Seeds: %1").arg(count));
+    updateSeedPreview();
+}
+
+void AdvanceFinder::updateSeedPreview()
+{
+    auto *previewEdit = ui->textEditPreview;
+    previewEdit->setExtraSelections({});
+    const auto *candidate = selectedSeedCandidate();
+    if (candidate == nullptr)
+    {
+        previewEdit->clear();
+        return;
+    }
+
+    const bool useNeedles = ui->tabWidget->currentWidget() == ui->tabNeedles;
+    const auto &values = useNeedles ? candidate->needles : candidate->pitches;
+    QStringList preview;
+    for (u8 value : values)
+    {
+        preview.append(QString::fromStdString(useNeedles ? Translator::getNeedle(value) : Utilities5::getChatot(value)));
+    }
+    const QString separator = QStringLiteral(", ");
+    auto *scrollBar = previewEdit->horizontalScrollBar();
+    const int scrollPosition = scrollBar->value();
+    previewEdit->setPlainText(preview.join(separator));
+    scrollBar->setValue(scrollPosition);
+    const auto match = firstSeedMatch(*candidate);
+    if (!match)
+    {
+        return;
+    }
+
+    const auto [first, last] = *match;
+    const int count = last - first + 1;
+    const int start = first == 0 ? 0 : preview.mid(0, first).join(separator).size() + separator.size();
+    const int end = start + preview.mid(first, count).join(separator).size();
+
+    QTextEdit::ExtraSelection mark;
+    mark.cursor = previewEdit->textCursor();
+    mark.cursor.setPosition(start);
+    mark.cursor.setPosition(end, QTextCursor::KeepAnchor);
+    mark.format.setBackground(previewEdit->palette().highlight());
+    mark.format.setForeground(previewEdit->palette().highlightedText());
+    previewEdit->setExtraSelections({ mark });
 }
 
 void AdvanceFinder::jumpToAdvance()

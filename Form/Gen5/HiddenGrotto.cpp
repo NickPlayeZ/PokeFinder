@@ -207,8 +207,11 @@ HiddenGrotto::HiddenGrotto(QWidget *parent) :
     ui->tableViewGrottoGenerator->setRemoveTargetAction(removeGrottoTargetMark);
     connect(removeGrottoTargetMark, &QAction::triggered, ui->tableViewGrottoGenerator, &TableView::clearTargetAdvance);
     auto *grottoGoToGenerator = ui->tableViewGrottoSearcher->addAction(tr("Go to Generator"));
-    ui->tableViewGrottoSearcher->setPrimaryAction(grottoGoToGenerator);
+    ui->tableViewGrottoSearcher->setSecondaryAction(grottoGoToGenerator);
     connect(grottoGoToGenerator, &QAction::triggered, this, &HiddenGrotto::grottoGoToGenerator);
+    auto *grottoAdjacentSeeds = ui->tableViewGrottoSearcher->addAction(tr("Adjacent Seeds"));
+    ui->tableViewGrottoSearcher->setPrimaryAction(grottoAdjacentSeeds);
+    connect(grottoAdjacentSeeds, &QAction::triggered, this, &HiddenGrotto::openGrottoAdjacentSeeds);
 
     auto *pokemonAdvanceFinder = ui->tableViewPokemonGenerator->addAction(tr("Advance Finder"));
     ui->tableViewPokemonGenerator->setPrimaryAction(pokemonAdvanceFinder);
@@ -390,6 +393,37 @@ void HiddenGrotto::grottoGenerate()
     grottoGeneratorModel->addItems(states);
 }
 
+void HiddenGrotto::openGrottoAdjacentSeeds()
+{
+    const QModelIndex index = grottoProxyModel->mapToSource(ui->tableViewGrottoSearcher->currentIndex());
+    if (!currentProfile || !index.isValid()) return;
+
+    const auto &result = grottoSearcherModel->getItem(index.row());
+    auto *window = new AdjacentSeeds(AdjacentSeedType::Other, result.getButtons(), result.getDateTime(), *currentProfile);
+    emit adjacentSeedsOpened(window);
+    window->show();
+}
+
+void HiddenGrotto::highlightSeedInSpawnGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last)
+{
+    if (!ResultToGenerator5::selectHighlightProfile(ui->profileDisplay, profile))
+    {
+        return;
+    }
+
+    if (currentProfile && ResultToGenerator5::prepareSeedHighlight(
+                              seed, first, last, *currentProfile, ui->textBoxGrottoGeneratorSeed, ui->textBoxGrottoGeneratorInitialAdvances,
+                              ui->textBoxGrottoGeneratorMaxAdvances, ui->tableViewGrottoGenerator))
+    {
+        ui->tabWidget->setCurrentWidget(ui->tabGrotto);
+        ui->tabGrottoRNGSelector->setCurrentIndex(0);
+        grottoGenerate();
+        ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGrottoGenerator);
+        raise();
+        activateWindow();
+    }
+}
+
 void HiddenGrotto::grottoGoToGenerator()
 {
     if (!ui->tableViewGrottoSearcher->currentIndex().isValid()) return;
@@ -405,6 +439,7 @@ void HiddenGrotto::grottoGoToGenerator()
     if (power >= 0) ui->comboBoxGrottoGeneratorGrottoPower->setCurrentIndex(power);
     ui->tableViewGrottoGenerator->setTargetAdvance(state.getAdvances());
     grottoGenerate();
+    ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGrottoGenerator);
 }
 
 void HiddenGrotto::grottoGeneratorLocationIndexChanged(int index)
@@ -642,8 +677,29 @@ void HiddenGrotto::openAdjacentSeeds()
     QModelIndex index = pokemonProxyModel->mapToSource(ui->tableViewPokemonSearcher->currentIndex());
     const auto &state = pokemonSearcherModel->getItem(index.row());
 
-    auto *window = new AdjacentSeeds(false, state.getButtons(), state.getDateTime(), *currentProfile);
+    auto *window = new AdjacentSeeds(AdjacentSeedType::Normal, state.getButtons(), state.getDateTime(), *currentProfile);
+    emit adjacentSeedsOpened(window);
     window->show();
+}
+
+void HiddenGrotto::highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last)
+{
+    if (!ResultToGenerator5::selectHighlightProfile(ui->profileDisplay, profile))
+    {
+        return;
+    }
+
+    if (currentProfile && ResultToGenerator5::prepareSeedHighlight(
+                              seed, first, last, *currentProfile, ui->textBoxPokemonGeneratorSeed, ui->textBoxPokemonGeneratorInitialAdvances,
+                              ui->textBoxPokemonGeneratorMaxAdvances, ui->tableViewPokemonGenerator))
+    {
+        ui->tabWidget->setCurrentWidget(ui->tabPokemon);
+        ui->tabPokemonRNGSelector->setCurrentIndex(0);
+        pokemonGenerate();
+        ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewPokemonGenerator);
+        raise();
+        activateWindow();
+    }
 }
 
 void HiddenGrotto::openGrottoAdvanceFinder()
@@ -673,6 +729,7 @@ void HiddenGrotto::pokemonGoToGenerator()
     ResultToGenerator5::setPreferredLead(ui->comboMenuPokemonGeneratorLead, state.getLeadMask(), state.getNature());
     ui->tableViewPokemonGenerator->setTargetAdvance(state.getAdvances());
     pokemonGenerate();
+    ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewPokemonGenerator);
 }
 
 void HiddenGrotto::pokemonGenerate()

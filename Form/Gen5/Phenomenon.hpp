@@ -22,6 +22,7 @@
 
 #include <Core/Global.hpp>
 #include <Core/Gen5/PhenomenonMap.hpp>
+#include <Form/Gen5/Tools/AdjacentSeeds.hpp>
 #include <QWidget>
 #include <array>
 #include <vector>
@@ -41,6 +42,7 @@ class WildGeneratorModel5;
 class WildSearcherModel5;
 enum class Encounter : u8;
 
+
 namespace Ui
 {
     class Phenomenon;
@@ -53,6 +55,7 @@ class Phenomenon : public QWidget
 {
     Q_OBJECT
 signals:
+    void adjacentSeedsOpened(AdjacentSeeds *window);
     /**
      * @brief Emits that the profiles have been modified
      */
@@ -78,6 +81,7 @@ public:
      * @return false 0 profiles exist
      */
     bool hasProfiles() const;
+    void highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last);
 
     /**
      * @brief Opens and configures the generator for a known seed and encounter

@@ -78,8 +78,11 @@ Eggs5::Eggs5(QWidget *parent) : QWidget(parent), ui(new Ui::Eggs5)
     ui->tableViewGenerator->setRemoveTargetAction(removeTargetMark);
     connect(removeTargetMark, &QAction::triggered, ui->tableViewGenerator, &TableView::clearTargetAdvance);
     auto *goToGenerator = ui->tableViewSearcher->addAction(tr("Go to Generator"));
-    ui->tableViewSearcher->setPrimaryAction(goToGenerator);
+    ui->tableViewSearcher->setSecondaryAction(goToGenerator);
     connect(goToGenerator, &QAction::triggered, this, &Eggs5::goToGenerator);
+    auto *adjacentSeeds = ui->tableViewSearcher->addAction(tr("Adjacent Seeds"));
+    ui->tableViewSearcher->setPrimaryAction(adjacentSeeds);
+    connect(adjacentSeeds, &QAction::triggered, this, &Eggs5::openAdjacentSeeds);
 
     connect(ui->profileDisplay, &ProfileDisplay5::profileChanged, this, &Eggs5::profileChanged);
     connect(ui->profileDisplay, &ProfileDisplay5::profilesChanged, this, &Eggs5::profilesChanged);
@@ -167,6 +170,36 @@ void Eggs5::generate()
     generatorModel->addItems(states);
 }
 
+void Eggs5::openAdjacentSeeds()
+{
+    const QModelIndex index = proxyModel->mapToSource(ui->tableViewSearcher->currentIndex());
+    if (!currentProfile || !index.isValid()) return;
+
+    const auto &result = searcherModel->getItem(index.row());
+    auto *window = new AdjacentSeeds(AdjacentSeedType::Other, result.getButtons(), result.getDateTime(), *currentProfile);
+    emit adjacentSeedsOpened(window);
+    window->show();
+}
+
+void Eggs5::highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last)
+{
+    if (!ResultToGenerator5::selectHighlightProfile(ui->profileDisplay, profile))
+    {
+        return;
+    }
+
+    if (currentProfile && ResultToGenerator5::prepareSeedHighlight(
+                              seed, first, last, *currentProfile, ui->textBoxGeneratorSeed, ui->textBoxGeneratorInitialAdvances,
+                              ui->textBoxGeneratorMaxAdvances, ui->tableViewGenerator))
+    {
+        ui->tabRNGSelector->setCurrentIndex(0);
+        generate();
+        ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
+        raise();
+        activateWindow();
+    }
+}
+
 void Eggs5::goToGenerator()
 {
     if (!ui->tableViewSearcher->currentIndex().isValid()) return;
@@ -180,6 +213,7 @@ void Eggs5::goToGenerator()
         QString::number(ResultToGenerator5::getMaxAdvances(result.getInitialSeed(), state.getAdvances(), 10, *currentProfile)));
     ui->tableViewGenerator->setTargetAdvance(state.getAdvances());
     generate();
+    ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
 }
 
 void Eggs5::openAdvanceFinder()

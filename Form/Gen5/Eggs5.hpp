@@ -20,6 +20,7 @@
 #ifndef EGGS5_HPP
 #define EGGS5_HPP
 
+#include <Form/Gen5/Tools/AdjacentSeeds.hpp>
 #include <QWidget>
 
 class EggGeneratorModel5;
@@ -43,6 +44,7 @@ signals:
      * @brief Emits that the profiles have been changed
      */
     void profilesChanged(int);
+    void adjacentSeedsOpened(AdjacentSeeds *window);
 
 public:
     /**
@@ -64,6 +66,7 @@ public:
      * @return false 0 profiles exist
      */
     bool hasProfiles() const;
+    void highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last);
 
 public slots:
     /**
@@ -85,6 +88,7 @@ private slots:
      */
     void generate();
     void goToGenerator();
+    void openAdjacentSeeds();
 
     /**
      * @brief Opens the advance finder dialog

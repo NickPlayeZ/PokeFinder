@@ -281,6 +281,7 @@ Phenomenon::Phenomenon(QWidget *parent) : QWidget(parent), ui(new Ui::Phenomenon
 
     itemTool = new PhenomenonItem(true, ui->tabRNGSelector);
     ui->tabRNGSelector->addTab(itemTool, tr("Items"));
+    connect(itemTool, &PhenomenonItem::adjacentSeedsOpened, this, &Phenomenon::adjacentSeedsOpened);
     connect(itemTool, &PhenomenonItem::openGenerator, this,
             [this](const Profile5 &profile, Encounter encounter, u8 location, u64 seed, u8 exploringPower,
                    const std::vector<u32> &targetAdvances) {
@@ -1162,6 +1163,7 @@ void Phenomenon::goToGenerator()
     setGeneratorPowers(ui->comboBoxGeneratorLuckyPower, { state.getPassPower() });
     ui->tableViewGenerator->setTargetAdvance(state.getAdvances());
     generate();
+    ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
 }
 
 void Phenomenon::generatorEncounterIndexChanged(int index)
@@ -1251,8 +1253,31 @@ void Phenomenon::openAdjacentSeeds()
     QModelIndex index = proxyModel->mapToSource(ui->tableViewSearcher->currentIndex());
     const auto &state = searcherModel->getItem(index.row());
 
-    auto *window = new AdjacentSeeds(false, state.getButtons(), state.getDateTime(), *currentProfile);
+    auto *window = new AdjacentSeeds(AdjacentSeedType::Normal, state.getButtons(), state.getDateTime(), *currentProfile);
+    emit adjacentSeedsOpened(window);
     window->show();
+}
+
+void Phenomenon::highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last)
+{
+    const auto profileIt = std::find(profiles.begin(), profiles.end(), profile);
+    if (profileIt == profiles.end())
+    {
+        ResultToGenerator5::showUnavailableProfile(this);
+        return;
+    }
+    ui->comboBoxProfiles->setCurrentIndex(static_cast<int>(profileIt - profiles.begin()));
+
+    if (currentProfile && ResultToGenerator5::prepareSeedHighlight(seed, first, last, *currentProfile, ui->textBoxGeneratorSeed,
+                                                                  ui->textBoxGeneratorInitialAdvances,
+                                                                  ui->textBoxGeneratorMaxAdvances, ui->tableViewGenerator))
+    {
+        ui->tabRNGSelector->setCurrentIndex(0);
+        generate();
+        ResultToGenerator5::scrollToFirstMarkedAdvance(ui->tableViewGenerator);
+        raise();
+        activateWindow();
+    }
 }
 
 void Phenomenon::openAdvanceFinder()

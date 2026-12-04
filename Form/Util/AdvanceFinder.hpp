@@ -22,6 +22,11 @@
 
 #include <Core/Global.hpp>
 #include <QDialog>
+#include <QPersistentModelIndex>
+#include <QStringList>
+#include <array>
+#include <optional>
+#include <utility>
 #include <vector>
 
 class IndexFilterProxyModel;
@@ -43,6 +48,17 @@ class AdvanceFinder : public QDialog
 {
     Q_OBJECT
 public:
+    struct SeedCandidate
+    {
+        static constexpr int previewCount = 50;
+
+        QPersistentModelIndex index;
+        u64 seed;
+        u32 initialAdvance;
+        std::array<u8, previewCount> pitches;
+        std::array<u8, previewCount> needles;
+    };
+
     /**
      * @brief Construct a new AdvanceFinder object
      *
@@ -50,13 +66,20 @@ public:
      * @param sourceTableView The source tableview to modify viewport
      * @param profile Profile information
      * @param parent Parent widget, which takes memory ownership
+     * @param candidates Distinct seed rows and their Chatot and save needle sequences
      */
-    AdvanceFinder(QAbstractItemModel *generatorModel, QTableView *sourceTableView, const Profile *profile, QWidget *parent = nullptr);
+    AdvanceFinder(QAbstractItemModel *sourceModel, QTableView *sourceTableView, const Profile *profile, QWidget *parent = nullptr,
+                  std::vector<SeedCandidate> candidates = {});
 
     /**
      * @brief Destroy the AdvanceFinder object
      */
     ~AdvanceFinder() override;
+
+    void enableGeneratorHighlight(const QStringList &destinations);
+
+signals:
+    void highlightInGenerator(int destination, u64 seed, u32 firstAdvance, u32 lastAdvance);
 
 private:
     Ui::AdvanceFinder *ui;
@@ -65,6 +88,7 @@ private:
     IRNGProvider4 *callChatot;
     IRNGProvider5 *chatotNeedle;
     QTableView *sourceTableView;
+    std::vector<SeedCandidate> seedCandidates;
     std::vector<u8> tokens;
     bool sequenceValid = true;
 
@@ -122,6 +146,12 @@ private:
      * @brief Searches for advances matching the current sequence
      */
     void search();
+
+    void searchSeeds();
+
+    void updateSeedPreview();
+    const SeedCandidate *selectedSeedCandidate() const;
+    std::optional<std::pair<int, int>> firstSeedMatch(const SeedCandidate &candidate) const;
 
     /**
      * @brief Fits the tab area to the currently selected page

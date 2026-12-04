@@ -21,6 +21,8 @@
 #define PHENOMENONITEM_HPP
 
 #include <Core/Enum/Encounter.hpp>
+#include <Core/Global.hpp>
+#include <Form/Gen5/Tools/AdjacentSeeds.hpp>
 #include <QWidget>
 #include <vector>
 
@@ -28,6 +30,7 @@ class PhenomenonArea;
 class PhenomenonSearcherModel5;
 class Profile5;
 class SortFilterProxyModel;
+
 
 namespace Ui
 {
@@ -41,6 +44,7 @@ class PhenomenonItem : public QWidget
 {
     Q_OBJECT
 signals:
+    void adjacentSeedsOpened(AdjacentSeeds *window);
     /**
      * @brief Emits that the profiles have been changed
      */

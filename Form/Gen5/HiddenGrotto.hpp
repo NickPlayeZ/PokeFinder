@@ -20,6 +20,8 @@
 #ifndef HIDDENGROTTO_HPP
 #define HIDDENGROTTO_HPP
 
+#include <Core/Global.hpp>
+#include <Form/Gen5/Tools/AdjacentSeeds.hpp>
 #include <QWidget>
 
 class HiddenGrottoArea;
@@ -31,6 +33,7 @@ class IVCache;
 class Profile5;
 class SHA1Cache;
 class SortFilterProxyModel;
+
 
 namespace Ui
 {
@@ -44,6 +47,7 @@ class HiddenGrotto final : public QWidget
 {
     Q_OBJECT
 signals:
+    void adjacentSeedsOpened(AdjacentSeeds *window);
     /**
      * @brief Emits that the profiles have been modified
      */
@@ -69,6 +73,8 @@ public:
      * @return false 0 profiles exist
      */
     bool hasProfiles() const;
+    void highlightSeedInGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last);
+    void highlightSeedInSpawnGenerator(const Profile5 &profile, u64 seed, u32 first, u32 last);
 
 public slots:
     /**
@@ -104,6 +110,7 @@ private slots:
      */
     void grottoGenerate();
     void grottoGoToGenerator();
+    void openGrottoAdjacentSeeds();
 
     /**
      * @brief Updates the grotto listed

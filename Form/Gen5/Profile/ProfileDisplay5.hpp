@@ -79,7 +79,7 @@ public:
      *
      * @param profile Profile to set
      */
-    void setProfile(const Profile5 &profile);
+    bool setProfile(const Profile5 &profile);
 
     /**
      * @brief Sets the QSetting group prefix and version filter

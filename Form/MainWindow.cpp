@@ -498,6 +498,7 @@ void MainWindow::openEgg5()
     if (!egg5)
     {
         egg5 = new Eggs5();
+        connect(egg5, &Eggs5::adjacentSeedsOpened, this, &MainWindow::connectAdjacentSeeds);
         connect(egg5, &Eggs5::profilesChanged, this, &MainWindow::updateProfiles);
         connect(this, &MainWindow::profilesChanged5, egg5, &Eggs5::updateProfiles);
     }
@@ -521,6 +522,7 @@ void MainWindow::openEvent5()
     if (!event5)
     {
         event5 = new Event5();
+        connect(event5, &Event5::adjacentSeedsOpened, this, &MainWindow::connectAdjacentSeeds);
         connect(event5, &Event5::profilesChanged, this, &MainWindow::updateProfiles);
         connect(this, &MainWindow::profilesChanged5, event5, &Event5::updateProfiles);
     }
@@ -544,6 +546,7 @@ void MainWindow::openHiddenGrotto()
     if (!hiddenGrotto)
     {
         hiddenGrotto = new HiddenGrotto();
+        connect(hiddenGrotto, &HiddenGrotto::adjacentSeedsOpened, this, &MainWindow::connectAdjacentSeeds);
         connect(hiddenGrotto, &HiddenGrotto::profilesChanged, this, &MainWindow::updateProfiles);
         connect(this, &MainWindow::profilesChanged5, hiddenGrotto, &HiddenGrotto::updateProfiles);
     }
@@ -590,6 +593,7 @@ void MainWindow::openPickup()
     if (!pickup)
     {
         pickup = new Pickup();
+        connect(pickup, &Pickup::adjacentSeedsOpened, this, &MainWindow::connectAdjacentSeeds);
         connect(pickup, &Pickup::profilesChanged, this, &MainWindow::updateProfiles);
         connect(this, &MainWindow::profilesChanged5, pickup, &Pickup::updateProfiles);
     }
@@ -613,6 +617,7 @@ void MainWindow::openPhenomenon()
     if (!phenomenon)
     {
         phenomenon = new Phenomenon();
+        connect(phenomenon, &Phenomenon::adjacentSeedsOpened, this, &MainWindow::connectAdjacentSeeds);
         connect(phenomenon, &Phenomenon::profilesChanged, this, &MainWindow::updateProfiles);
         connect(this, &MainWindow::profilesChanged5, phenomenon, &Phenomenon::updateProfiles);
     }
@@ -636,6 +641,7 @@ void MainWindow::openStatic5()
     if (!static5)
     {
         static5 = new Static5();
+        connect(static5, &Static5::adjacentSeedsOpened, this, &MainWindow::connectAdjacentSeeds);
         connect(static5, &Static5::profilesChanged, this, &MainWindow::updateProfiles);
         connect(this, &MainWindow::profilesChanged5, static5, &Static5::updateProfiles);
     }
@@ -659,6 +665,7 @@ void MainWindow::openWild5()
     if (!wild5)
     {
         wild5 = new Wild5();
+        connect(wild5, &Wild5::adjacentSeedsOpened, this, &MainWindow::connectAdjacentSeeds);
         connect(wild5, &Wild5::profilesChanged, this, &MainWindow::updateProfiles);
         connect(this, &MainWindow::profilesChanged5, wild5, &Wild5::updateProfiles);
     }
@@ -677,7 +684,7 @@ void MainWindow::openWild5()
     }
 }
 
-void MainWindow::openAdjacentSeed() const
+void MainWindow::openAdjacentSeed()
 {
     auto *window = new AdjacentSeeds();
     if (!window->hasProfiles())
@@ -691,9 +698,57 @@ void MainWindow::openAdjacentSeed() const
     {
         connect(window, &AdjacentSeeds::profilesChanged, this, &MainWindow::updateProfiles);
         connect(this, &MainWindow::profilesChanged5, window, &AdjacentSeeds::updateProfiles);
+        connectAdjacentSeeds(window);
         window->show();
         window->raise();
     }
+}
+
+void MainWindow::connectAdjacentSeeds(AdjacentSeeds *window)
+{
+    connect(window, &AdjacentSeeds::highlightInGenerator, this,
+            [this](AdjacentSeeds::GeneratorTarget target, const Profile5 &profile, u64 seed, u32 first, u32 last) {
+                using Target = AdjacentSeeds::GeneratorTarget;
+                switch (target)
+                {
+                case Target::Eggs:
+                    openEgg5();
+                    if (egg5->hasProfiles()) egg5->highlightSeedInGenerator(profile, seed, first, last);
+                    break;
+                case Target::Event:
+                    openEvent5();
+                    if (event5->hasProfiles()) event5->highlightSeedInGenerator(profile, seed, first, last);
+                    break;
+                case Target::HiddenGrottoPokemon:
+                    openHiddenGrotto();
+                    if (hiddenGrotto->hasProfiles()) hiddenGrotto->highlightSeedInGenerator(profile, seed, first, last);
+                    break;
+                case Target::HiddenGrottoSpawn:
+                    openHiddenGrotto();
+                    if (hiddenGrotto->hasProfiles()) hiddenGrotto->highlightSeedInSpawnGenerator(profile, seed, first, last);
+                    break;
+                case Target::Phenomenon:
+                    openPhenomenon();
+                    if (phenomenon->hasProfiles()) phenomenon->highlightSeedInGenerator(profile, seed, first, last);
+                    break;
+                case Target::Pickup:
+                    openPickup();
+                    if (pickup->hasProfiles()) pickup->highlightSeedInGenerator(profile, seed, first, last);
+                    break;
+                case Target::Static:
+                    openStatic5();
+                    if (static5->hasProfiles()) static5->highlightSeedInGenerator(profile, seed, first, last);
+                    break;
+                case Target::WhiteForestItems:
+                    if (!whiteForest) openWhiteForest();
+                    if (whiteForest && whiteForest->hasProfiles()) whiteForest->highlightSeedInGenerator(profile, seed, first, last);
+                    break;
+                case Target::Wild:
+                    openWild5();
+                    if (wild5->hasProfiles()) wild5->highlightSeedInGenerator(profile, seed, first, last);
+                    break;
+                }
+            });
 }
 
 void MainWindow::openIVCacheFinder() const
@@ -735,7 +790,7 @@ void MainWindow::openSHA1CacheFinder() const
     }
 }
 
-void MainWindow::openWhiteForest() const
+void MainWindow::openWhiteForest()
 {
     auto *window = new WhiteForest();
     if (!window->hasProfiles())
@@ -747,6 +802,11 @@ void MainWindow::openWhiteForest() const
     }
     else
     {
+        whiteForest = window;
+        connect(window, &WhiteForest::adjacentSeedsOpened, this, [this, window](AdjacentSeeds *adjacent) {
+            whiteForest = window;
+            connectAdjacentSeeds(adjacent);
+        });
         connect(window, &WhiteForest::profilesChanged, this, &MainWindow::updateProfiles);
         connect(this, &MainWindow::profilesChanged5, window, &WhiteForest::updateProfiles);
         window->show();
