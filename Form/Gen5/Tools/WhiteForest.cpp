@@ -442,9 +442,10 @@ void WhiteForest::generateItems()
 {
     if (!currentProfile) return;
     if (!validateResidents(true)) return;
+    const QString seedText = itemSeed->text().trimmed();
     bool okay = false;
-    u64 seed = itemSeed->text().toULongLong(&okay, 16);
-    if (!okay)
+    const u64 seed = seedText.toULongLong(&okay, 16);
+    if (!seedText.isEmpty() && !okay)
     {
         QMessageBox::warning(this, tr("Invalid seed"), tr("Enter a hexadecimal 64-bit seed."));
         return;
