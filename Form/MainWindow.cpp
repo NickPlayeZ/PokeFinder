@@ -82,6 +82,7 @@
 #include <QMessageBox>
 #include <QSettings>
 #include <QTimer>
+#include <QVersionNumber>
 #include <QtNetwork>
 
 MainWindow::MainWindow(bool profile, QWidget *parent) : QMainWindow(parent), ui(new Ui::MainWindow)
@@ -214,16 +215,24 @@ void MainWindow::checkUpdates() const
 
     if (lastOpened.daysTo(today) > 0)
     {
-        auto json = QJsonDocument::fromJson(downloadFile("https://api.github.com/repos/Admiral-Fish/PokeFinder/releases/latest")).object();
-        QString webVersion = json["tag_name"].toString().right(5);
-        if (!webVersion.isEmpty() && POKEFINDER_VERSION != webVersion)
+        const auto json = QJsonDocument::fromJson(downloadFile("https://api.github.com/repos/NickPlayeZ/PokeFinder/releases/latest")).object();
+        QString tag = json["tag_name"].toString();
+        if (tag.startsWith(QLatin1Char('v'), Qt::CaseInsensitive))
+        {
+            tag.remove(0, 1);
+        }
+
+        qsizetype suffixIndex = 0;
+        const auto releaseVersion = QVersionNumber::fromString(QStringView(tag), &suffixIndex);
+        const auto currentVersion = QVersionNumber::fromString(QStringLiteral(POKEFINDER_VERSION));
+        if (suffixIndex == tag.size() && releaseVersion > currentVersion)
         {
             QMessageBox msg(QMessageBox::Question, tr("Update Check"),
                             tr("An update is available. Would you like to download the newest version?"),
                             QMessageBox::Yes | QMessageBox::No);
             if (msg.exec() == QMessageBox::Yes)
             {
-                QDesktopServices::openUrl(QUrl("https://github.com/Admiral-Fish/PokeFinder/releases/latest"));
+                QDesktopServices::openUrl(QUrl("https://github.com/NickPlayeZ/PokeFinder/releases"));
             }
         }
     }
