@@ -2328,6 +2328,7 @@ void PokeRadar::goToGenerator()
     generator.maxAdvances->setText(QString::number(static_cast<u64>(state.getAdvances()) + 50));
     generator.tableView->setTargetAdvance(state.getAdvances());
     setPreferredLead(generator.lead, pokemon.getLeadMask(), pokemon.getNature());
+    generate();
 }
 
 void PokeRadar::openAdvanceFinder()
