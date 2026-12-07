@@ -57,6 +57,7 @@ struct PokeRadarControls
     TextBox *seed;
     TextBox *initialAdvances;
     TextBox *maxAdvances;
+    TextBox *minPatchAdvance;
     QSpinBox *minPatchDistance;
     ComboMenu *lead;
     QSpinBox *chainCount;

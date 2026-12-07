@@ -31,6 +31,9 @@ class PokeRadarModel4 : public TableModel<PokeRadarState>, public IRNGProvider4
     Q_OBJECT
 
 public:
+    static constexpr int patchLeadColumn = 5;
+    static constexpr int targetPatchColumn = 6;
+
     PokeRadarModel4(QObject *parent, bool searcher = false);
 
     int columnCount(const QModelIndex &parent = QModelIndex()) const override;
@@ -54,6 +57,7 @@ private:
     QString getCoordinates(const std::array<PokeRadarPatch, 4> &patches, bool visible, int type) const;
     QString getResults(const PokeRadarState &state) const;
     QString getTargetPatches(const PokeRadarState &state) const;
+    QString getTargetPatchesTooltip(const PokeRadarState &state) const;
     QString getSkip(const PokeRadarState &state) const;
     QVariant getPokemonData(const PokeRadarState &state, int column) const;
     QVariant getPokemonHeader(int section) const;

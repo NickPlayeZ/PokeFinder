@@ -25,6 +25,7 @@
 #include <QStringList>
 #include <algorithm>
 #include <iterator>
+#include <map>
 
 PokeRadarModel4::PokeRadarModel4(QObject *parent, bool searcher) :
     TableModel(parent),
@@ -36,21 +37,29 @@ PokeRadarModel4::PokeRadarModel4(QObject *parent, bool searcher) :
 
 int PokeRadarModel4::columnCount(const QModelIndex &parent) const
 {
-    return parent.isValid() ? 0 : searcher ? 26 : 30;
+    return parent.isValid() ? 0 : searcher ? 27 : 30;
 }
 
 QVariant PokeRadarModel4::data(const QModelIndex &index, int role) const
 {
-    if (!index.isValid() || role != Qt::DisplayRole)
+    if (!index.isValid())
     {
         return QVariant();
     }
 
     const PokeRadarState &state = model[index.row()];
     int column = index.column();
+    if (role == Qt::ToolTipRole && searcher && column == targetPatchColumn)
+    {
+        return getTargetPatchesTooltip(state);
+    }
+    if (role != Qt::DisplayRole)
+    {
+        return QVariant();
+    }
     if (searcher)
     {
-        if (column < 9)
+        if (column < 10)
         {
             switch (column)
             {
@@ -63,21 +72,24 @@ QVariant PokeRadarModel4::data(const QModelIndex &index, int role) const
             case 2:
                 return state.hasSearcherPokemon() ? QVariant((state.getSearcherPokemon().getSeed() >> 16) & 0xff) : QVariant(QStringLiteral("-"));
             case 3:
-                return state.hasSearcherPokemon() ? LeadDisplay::getLeadName(state.getSearcherPokemon().getLeadMask()) : QStringLiteral("-");
+                return state.hasSearcherPokemon() ? LeadDisplay::getLeadName(state.getSearcherPokemon().getLeadMask(), true, true)
+                                                  : QStringLiteral("-");
             case 4:
                 return state.getAdvances();
-            case 5:
+            case patchLeadColumn:
+                return state.getPatchLeadMask() != 0 ? LeadDisplay::getLeadName(state.getPatchLeadMask(), true, true) : QStringLiteral("-");
+            case targetPatchColumn:
                 return getTargetPatches(state);
-            case 6:
-                return state.getChain();
             case 7:
-                return getSkip(state);
+                return state.getChain();
             case 8:
+                return getSkip(state);
+            case 9:
                 return getResults(state);
             }
         }
 
-        return getPokemonData(state, column - 9);
+        return getPokemonData(state, column - 10);
     }
 
     column = mapGeneratorColumn(column);
@@ -155,16 +167,18 @@ QVariant PokeRadarModel4::headerData(int section, Qt::Orientation orientation, i
                 return tr("Lead");
             case 4:
                 return tr("Target Advance");
-            case 5:
+            case patchLeadColumn:
+                return tr("Patch Lead");
+            case targetPatchColumn:
                 return tr("Target Patch");
-            case 6:
-                return tr("Chain");
             case 7:
-                return tr("Skip");
+                return tr("Chain");
             case 8:
+                return tr("Skip");
+            case 9:
                 return tr("Activation");
             default:
-                return getPokemonHeader(section - 9);
+                return getPokemonHeader(section - 10);
             }
         }
 
@@ -414,6 +428,36 @@ QString PokeRadarModel4::getResults(const PokeRadarState &state) const
     return results.empty() ? QStringLiteral("-") : results.join(QStringLiteral(" / "));
 }
 
+static QString formatPatchOptions(const PokeRadarPatchOptions &options)
+{
+    std::map<u32, QStringList> coordinatesByAdvance;
+    for (const auto &[advance, y, x] : options)
+    {
+        coordinatesByAdvance[advance].append(QString("%1%2").arg(QChar('A' + x)).arg(y));
+    }
+
+    std::vector<std::pair<QString, QStringList>> groups;
+    for (const auto &[advance, coordinates] : coordinatesByAdvance)
+    {
+        QString coordinateKey = coordinates.join(QStringLiteral("+"));
+        auto group = std::ranges::find(groups, coordinateKey, &std::pair<QString, QStringList>::first);
+        if (group == groups.end())
+        {
+            groups.emplace_back(coordinateKey, QStringList {});
+            group = std::prev(groups.end());
+        }
+        group->second.append(QString::number(advance));
+    }
+
+    QStringList output;
+    for (auto &[coordinates, advances] : groups)
+    {
+        output.append(QStringLiteral("%1 (%2)").arg(coordinates, advances.join(QStringLiteral("/"))));
+    }
+
+    return output.join(QStringLiteral(", "));
+}
+
 QString PokeRadarModel4::getTargetPatches(const PokeRadarState &state) const
 {
     if (!state.hasDisplayPatchType())
@@ -421,51 +465,52 @@ QString PokeRadarModel4::getTargetPatches(const PokeRadarState &state) const
         return QStringLiteral("-");
     }
 
-    std::vector<std::pair<QString, QStringList>> groups;
-    for (const auto &target : state.getTargetPatches())
+    QString shared = formatPatchOptions(state.getSharedPatchOptions());
+    if (shared.isEmpty())
     {
-        std::vector<PokeRadarPatch> patches;
-        for (const auto &patch : target.patches)
-        {
-            if (patch.active && patch.strong == state.getDisplayPatchStrong() && patch.shiny == state.getDisplayPatchShiny())
-            {
-                patches.emplace_back(patch);
-            }
-        }
-
-        std::ranges::sort(patches, {}, [](const PokeRadarPatch &patch) { return std::pair { patch.y, patch.x }; });
-        QStringList coordinates;
-        for (const auto &patch : patches)
-        {
-            coordinates.append(QString("%1%2").arg(QChar('A' + patch.x)).arg(patch.y));
-        }
-        QString coordinateKey = coordinates.join(QStringLiteral("+"));
-        if (coordinateKey.isEmpty())
-        {
-            continue;
-        }
-
-        auto group = std::ranges::find(groups, coordinateKey, &std::pair<QString, QStringList>::first);
-        if (group == groups.end())
-        {
-            groups.emplace_back(coordinateKey, QStringList {});
-            group = std::prev(groups.end());
-        }
-        QString advance = QString::number(target.advance);
-        if (!group->second.contains(advance))
-        {
-            group->second.append(advance);
-        }
+        return QStringLiteral("-");
     }
 
-    QStringList output;
-    for (auto &[coordinates, advances] : groups)
+    const auto &extras = state.getExtraPatchOptions();
+    return extras.empty() ? shared : QStringLiteral("%1 - [%2]").arg(shared, formatPatchOptions(extras));
+}
+
+static QString formatExtraPatchLeads(const PokeRadarPatchLeadOptions &options)
+{
+    std::map<u64, PokeRadarPatchOptions> optionsByLead;
+    for (const auto &[option, mask] : options)
     {
-        std::ranges::sort(advances, [](const QString &left, const QString &right) { return left.toUInt() < right.toUInt(); });
-        output.append(QStringLiteral("%1 (%2)").arg(coordinates, advances.join(QStringLiteral("/"))));
+        optionsByLead[mask].insert(option);
     }
 
-    return output.empty() ? QStringLiteral("-") : output.join(QStringLiteral(", "));
+    QStringList lines;
+    constexpr u64 noneMask = getLeadFlag(Lead::None);
+    for (const auto &[mask, patches] : optionsByLead)
+    {
+        QString leads = LeadDisplay::getLeadName(mask & ~noneMask, true, true);
+        if ((mask & noneMask) != 0 && (mask & ~noneMask) != 0)
+        {
+            leads.prepend(LeadDisplay::getLeadName(noneMask) + QStringLiteral(" / "));
+        }
+        lines.append(QStringLiteral("%1: %2").arg(formatPatchOptions(patches), leads));
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+QString PokeRadarModel4::getTargetPatchesTooltip(const PokeRadarState &state) const
+{
+    const auto &capture = state.getExtraPatchLeads(PokeRadarResult::Capture);
+    const auto &defeat = state.getExtraPatchLeads(PokeRadarResult::Defeat);
+    if (capture.empty())
+    {
+        return formatExtraPatchLeads(defeat);
+    }
+    if (defeat.empty() || capture == defeat)
+    {
+        return formatExtraPatchLeads(capture);
+    }
+
+    return QStringLiteral("%1\n%2\n\n%3\n%4").arg(tr("Capture"), formatExtraPatchLeads(capture), tr("Defeat"), formatExtraPatchLeads(defeat));
 }
 
 void PokeRadarModel4::setShowStats(bool flag)
@@ -476,7 +521,7 @@ void PokeRadarModel4::setShowStats(bool flag)
         return;
     }
 
-    int first = searcher ? 16 : 20;
+    int first = searcher ? 17 : 20;
     emit dataChanged(index(0, first), index(rowCount() - 1, first + 5), { Qt::DisplayRole });
 }
 

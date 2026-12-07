@@ -25,7 +25,7 @@
 
 namespace LeadDisplay
 {
-    QString getLeadName(u64 leadMask, bool showSynchronizeNature = true);
+    QString getLeadName(u64 leadMask, bool showSynchronizeNature = true, bool compactSynchronize = false);
 }
 
 #endif // LEADDISPLAY_HPP

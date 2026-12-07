@@ -41,7 +41,7 @@ class WildSearcherState4;
 class PokeRadarSearcher : public Searcher<Profile4, PokeRadarState>
 {
 public:
-    PokeRadarSearcher(u32 minAdvance, u32 maxAdvance, u32 minDelay, u32 maxDelay, u32 minPatchDistance, u16 maxChain,
+    PokeRadarSearcher(u32 minAdvance, u32 maxAdvance, u32 minDelay, u32 maxDelay, u32 minPatchAdvance, u32 minPatchDistance, u16 maxChain,
                       u8 chainSlot, const std::vector<Lead> &leads, PokeRadarChainType chainType, PokeRadarResult result,
                       const std::array<bool, 81> &grass, const StackVector<bool, 13> &encounterSlots, const EncounterArea4 &area,
                       const Profile4 &profile, const WildStateFilter &filter);
@@ -66,9 +66,9 @@ private:
     void search(const std::array<u8, 6> &min, const std::array<u8, 6> &max);
     void addPatchMatches(const WildSearcherState4 &pokemon, u16 chainMin, u16 chainMax, PokeRadarChainType searchChainType);
     void addManualPatchMatches(const WildSearcherState4 &pokemon, u16 chainMin, u16 chainMax, PokeRadarChainType searchChainType);
-    void addPostBattlePatchMatches(const WildSearcherState4 &pokemon, u16 chainMin, u16 chainMax, PokeRadarChainType searchChainType);
-    const std::vector<PostBattlePatch> &getPostBattlePatches(u32 seed, u16 chain, PokeRadarChainType searchChainType);
-    u32 calculatePokemonBattleAdvances(u32 seed, u32 advances, Lead effectiveLead, bool shiny) const;
+    void addPostBattlePatchMatches(const WildSearcherState4 &pokemon, u16 chainMin, u16 chainMax, PokeRadarChainType searchChainType,
+                                   Lead patchLead);
+    const std::vector<PostBattlePatch> &getPostBattlePatches(u32 seed, u16 chain, PokeRadarChainType searchChainType, Lead patchLead);
     std::vector<WildSearcherState4> searchInitialSeeds(const std::vector<WildSearcherState4> &states, u32 displayAdvanceOffset = 0,
                                                        u32 searchAdvanceOffset = 0) const;
     void searchPokemon(const std::array<u8, 6> &min, const std::array<u8, 6> &max, bool chain);
@@ -89,6 +89,7 @@ private:
     u32 maxAdvance;
     u32 minDelay;
     u32 maxDelay;
+    u32 minPatchAdvance;
     u32 minPatchDistance;
     u16 maxChain;
     u8 chainSlot;
@@ -102,7 +103,7 @@ private:
     WildStateFilter filter;
     std::atomic<u64> currentPhaseProgress;
     std::unordered_map<u64, std::vector<PostBattlePatch>> postBattlePatches;
-    std::set<std::tuple<u32, u32, u32, u16, u8, u32, PokeRadarChainType, Lead>> resultKeys;
+    std::set<std::tuple<u32, u32, u32, u16, u8, u32, PokeRadarChainType, Lead, Lead>> resultKeys;
 };
 
 #endif // POKERADARSEARCHER_HPP

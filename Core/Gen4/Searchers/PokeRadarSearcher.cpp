@@ -19,7 +19,6 @@
 
 #include "PokeRadarSearcher.hpp"
 
-#include <Core/Enum/Encounter.hpp>
 #include <Core/Enum/Game.hpp>
 #include <Core/Enum/Lead.hpp>
 #include <Core/Enum/Method.hpp>
@@ -35,28 +34,6 @@
 #include <mutex>
 #include <unordered_map>
 #include <vector>
-
-static u32 getBattleAdvances(const EncounterArea4 &area, Game version)
-{
-    u32 advances = 0;
-
-    if (area.getEncounter() == Encounter::OldRod || area.getEncounter() == Encounter::GoodRod || area.getEncounter() == Encounter::SuperRod)
-    {
-        advances += 1;
-    }
-
-    if ((version & Game::DP) != Game::None)
-    {
-        advances += 4;
-    }
-
-    if (!area.greatMarsh(version) && !area.safariZone(version))
-    {
-        advances += 1;
-    }
-
-    return advances;
-}
 
 static u32 getPostBattlePatchAdvances(u32 battleAdvances, Game version)
 {
@@ -118,23 +95,6 @@ static u32 getDisplayedPokemonAdvance(u32 advances, u16 chain, PokeRadarChainTyp
     return advances == 0 ? 0 : advances - 1;
 }
 
-static std::vector<std::pair<u8, u8>> getMatchingPatchCoordinates(const std::array<PokeRadarPatch, 4> &patches,
-                                                                  PokeRadarChainType chainType)
-{
-    bool wantedStrong = chainType == PokeRadarChainType::Strong || chainType == PokeRadarChainType::StrongShiny;
-    bool wantedShiny = chainType == PokeRadarChainType::WeakShiny || chainType == PokeRadarChainType::StrongShiny;
-    std::vector<std::pair<u8, u8>> coordinates;
-    for (const auto &patch : patches)
-    {
-        if (patch.active && patch.strong == wantedStrong && patch.shiny == wantedShiny)
-        {
-            coordinates.emplace_back(patch.x, patch.y);
-        }
-    }
-    std::ranges::sort(coordinates);
-    return coordinates;
-}
-
 static u16 getRadarItem(u8 rand, Lead lead, const PersonalInfo *info)
 {
     constexpr u8 ItemTableRange[2][2] = { { 45, 95 }, { 20, 80 } };
@@ -157,7 +117,7 @@ static u16 getRadarItem(u8 rand, Lead lead, const PersonalInfo *info)
     }
 }
 
-PokeRadarSearcher::PokeRadarSearcher(u32 minAdvance, u32 maxAdvance, u32 minDelay, u32 maxDelay, u32 minPatchDistance,
+PokeRadarSearcher::PokeRadarSearcher(u32 minAdvance, u32 maxAdvance, u32 minDelay, u32 maxDelay, u32 minPatchAdvance, u32 minPatchDistance,
                                      u16 maxChain, u8 chainSlot, const std::vector<Lead> &leads, PokeRadarChainType chainType,
                                      PokeRadarResult result,
                                      const std::array<bool, 81> &grass,
@@ -168,6 +128,7 @@ PokeRadarSearcher::PokeRadarSearcher(u32 minAdvance, u32 maxAdvance, u32 minDela
     maxAdvance(maxAdvance),
     minDelay(minDelay),
     maxDelay(maxDelay),
+    minPatchAdvance(minPatchAdvance),
     minPatchDistance(minPatchDistance),
     maxChain(maxChain),
     chainSlot(chainSlot),
@@ -802,109 +763,6 @@ std::optional<WildSearcherState4> PokeRadarSearcher::validateChainZeroPokemon(co
     return state;
 }
 
-u32 PokeRadarSearcher::calculatePokemonBattleAdvances(u32 seed, u32 advances, Lead effectiveLead, bool shiny) const
-{
-    u32 battleAdvances = getBattleAdvances(area, profile.getVersion()) + advances + 1;
-    PokeRNG go(seed, advances + 1);
-
-    const Slot &slot = area.getPokemon(chainSlot);
-    const PersonalInfo *info = slot.getInfo();
-    const bool cuteCharm = (effectiveLead == Lead::CuteCharmF || effectiveLead == Lead::CuteCharmM) && !info->getFixedGender();
-
-    if (!shiny)
-    {
-        bool cuteCharmFlag = false;
-        if (cuteCharm)
-        {
-            cuteCharmFlag = go.nextUShort<false>(3, &battleAdvances) != 0;
-        }
-
-        u8 nature;
-        if (effectiveLead <= Lead::SynchronizeEnd)
-        {
-            nature = go.nextUShort<false>(2, &battleAdvances) == 0 ? toInt(effectiveLead) : go.nextUShort<false>(25, &battleAdvances);
-        }
-        else
-        {
-            nature = go.nextUShort<false>(25, &battleAdvances);
-        }
-
-        if (!cuteCharmFlag)
-        {
-            u32 pid;
-            do
-            {
-                u16 low = go.nextUShort(&battleAdvances);
-                u16 high = go.nextUShort(&battleAdvances);
-                pid = (high << 16) | low;
-            } while (pid % 25 != nature);
-        }
-    }
-    else
-    {
-        auto cuteCharmCheck = [effectiveLead](const PersonalInfo *info, u32 pid) {
-            if (effectiveLead == Lead::CuteCharmF)
-            {
-                return (pid & 0xff) >= info->getGender();
-            }
-            return (pid & 0xff) < info->getGender();
-        };
-
-        auto shinyPID = [this, &go, &battleAdvances]() {
-            u16 low = go.nextUShort(&battleAdvances) & 7;
-            u16 high = go.nextUShort(&battleAdvances) & 7;
-            u16 shinyValue = tsv >> 3;
-            for (int i = 0; i < 13; i++)
-            {
-                u16 pidBit = 1 << (i + 3);
-                if (shinyValue & (1 << i))
-                {
-                    if (go.nextUShort(&battleAdvances) & 1)
-                    {
-                        low |= pidBit;
-                    }
-                    else
-                    {
-                        high |= pidBit;
-                    }
-                }
-                else if (go.nextUShort(&battleAdvances) & 1)
-                {
-                    low |= pidBit;
-                    high |= pidBit;
-                }
-            }
-            return static_cast<u32>((high << 16) | low);
-        };
-
-        u32 pid;
-        if (cuteCharm && go.nextUShort<false>(3, &battleAdvances) != 0)
-        {
-            do
-            {
-                pid = shinyPID();
-            } while (!cuteCharmCheck(info, pid));
-        }
-        else if (effectiveLead <= Lead::SynchronizeEnd && go.nextUShort<false>(2, &battleAdvances) == 0)
-        {
-            do
-            {
-                pid = shinyPID();
-            } while (pid % 25 != toInt(effectiveLead));
-        }
-        else
-        {
-            shinyPID();
-        }
-    }
-
-    go.nextUShort(&battleAdvances);
-    go.nextUShort(&battleAdvances);
-    go.nextUShort(100, &battleAdvances);
-
-    return battleAdvances;
-}
-
 void PokeRadarSearcher::cancelSearch()
 {
     SearcherBase<PokeRadarState>::cancelSearch();
@@ -933,7 +791,10 @@ void PokeRadarSearcher::addPatchMatches(const WildSearcherState4 &pokemon, u16 c
 {
     if (chainMin != 0 && result != PokeRadarResult::ManualActivation)
     {
-        addPostBattlePatchMatches(pokemon, chainMin, chainMax, searchChainType);
+        for (Lead patchLead : leads)
+        {
+            addPostBattlePatchMatches(pokemon, chainMin, chainMax, searchChainType, patchLead);
+        }
         return;
     }
 
@@ -948,6 +809,10 @@ void PokeRadarSearcher::addManualPatchMatches(const WildSearcherState4 &pokemon,
     }
 
     u32 end = pokemon.getAdvances() - minPatchDistance;
+    if (end < minPatchAdvance)
+    {
+        return;
+    }
     u32 maxPatchMatches = isShinyPatchType(searchChainType) ? 5 : 1;
 
     for (u32 patchAdvances = end;; patchAdvances--)
@@ -977,14 +842,14 @@ void PokeRadarSearcher::addManualPatchMatches(const WildSearcherState4 &pokemon,
 
                 PokeRNG rng(pokemon.getSeed(), pokemon.getAdvances());
                 std::vector<PokeRadarTargetPatch> targetPatches = { { patchState.getAdvances(), patchState.getPatches() } };
-                for (u32 nextPatchAdvances = patchAdvances == 0 ? 0 : patchAdvances - 1;
-                     targetPatches.size() < maxPatchMatches && nextPatchAdvances < patchAdvances;)
+                for (u32 nextPatchAdvances = patchAdvances; targetPatches.size() < maxPatchMatches && nextPatchAdvances > minPatchAdvance;)
                 {
                     if (isCancelled())
                     {
                         return;
                     }
 
+                    --nextPatchAdvances;
                     PokeRadarGenerator nextRadar(nextPatchAdvances, 0, chain, searchChainType, PokeRadarResult::ManualActivation, grass);
                     PokeRadarState nextPatchState = nextRadar.generate(pokemon.getSeed()).front();
                     if (patchMatchesType(nextPatchState, searchChainType)
@@ -994,17 +859,11 @@ void PokeRadarSearcher::addManualPatchMatches(const WildSearcherState4 &pokemon,
                     {
                         targetPatches.emplace_back(PokeRadarTargetPatch { nextPatchState.getAdvances(), nextPatchState.getPatches() });
                     }
-
-                    if (nextPatchAdvances == 0)
-                    {
-                        break;
-                    }
-                    nextPatchAdvances--;
                 }
 
                 std::lock_guard<std::mutex> guard(mutex);
                 auto key = std::make_tuple(pokemon.getSeed(), pokemon.getAdvances(), patchState.getAdvances(), chain, pokemon.getEncounterSlot(),
-                                           pokemon.getPID(), searchChainType, lead);
+                                           pokemon.getPID(), searchChainType, lead, Lead::None);
                 if (!resultKeys.insert(key).second)
                 {
                     return;
@@ -1026,16 +885,16 @@ void PokeRadarSearcher::addManualPatchMatches(const WildSearcherState4 &pokemon,
             }
         }
 
-        if (patchAdvances == 0)
+        if (patchAdvances == minPatchAdvance)
         {
             break;
         }
     }
 }
 
-void PokeRadarSearcher::addPostBattlePatchMatches(const WildSearcherState4 &pokemon, u16 chainMin, u16 chainMax, PokeRadarChainType searchChainType)
+void PokeRadarSearcher::addPostBattlePatchMatches(const WildSearcherState4 &pokemon, u16 chainMin, u16 chainMax,
+                                                 PokeRadarChainType searchChainType, Lead patchLead)
 {
-    u32 maxPatchMatches = isShinyPatchType(searchChainType) ? 5 : 1;
     u32 displayedAdvance = getDisplayedPokemonAdvance(pokemon.getAdvances(), chainMin, searchChainType);
     auto [noGraceSkip, graceSkip] = PokeRadarGenerator::getSkips(pokemon.getSeed(), displayedAdvance);
     if (noGraceSkip != 0 && graceSkip != 0)
@@ -1050,7 +909,7 @@ void PokeRadarSearcher::addPostBattlePatchMatches(const WildSearcherState4 &poke
             return;
         }
 
-        const auto &patches = getPostBattlePatches(pokemon.getSeed(), chain, searchChainType);
+        const auto &patches = getPostBattlePatches(pokemon.getSeed(), chain, searchChainType, patchLead);
         const PostBattlePatch *bestPatch = nullptr;
         std::vector<PokeRadarTargetPatch> targetPatches;
         u32 bestDistance = std::numeric_limits<u32>::max();
@@ -1091,34 +950,25 @@ void PokeRadarSearcher::addPostBattlePatchMatches(const WildSearcherState4 &poke
             {
                 return left.distance < right.distance;
             }
-            return left.patch->state.getAdvances() > right.patch->state.getAdvances();
+            if (left.patch->state.getAdvances() != right.patch->state.getAdvances())
+            {
+                return left.patch->state.getAdvances() > right.patch->state.getAdvances();
+            }
+            return left.battleStartAdvance < right.battleStartAdvance;
         });
 
         bestPatch = candidates.front().patch;
         bestDistance = candidates.front().distance;
+        targetPatches.reserve(candidates.size());
         for (const auto &candidate : candidates)
         {
-            bool duplicate = std::ranges::any_of(targetPatches, [&candidate, searchChainType](const PokeRadarTargetPatch &target) {
-                return target.advance == candidate.battleStartAdvance
-                    && getMatchingPatchCoordinates(target.patches, searchChainType)
-                    == getMatchingPatchCoordinates(candidate.patch->state.getPatches(), searchChainType);
-            });
-            if (duplicate)
-            {
-                continue;
-            }
-
             targetPatches.emplace_back(PokeRadarTargetPatch { candidate.battleStartAdvance, candidate.patch->state.getPatches() });
-            if (targetPatches.size() == maxPatchMatches)
-            {
-                break;
-            }
         }
 
         PokeRNG rng(pokemon.getSeed(), pokemon.getAdvances());
         std::lock_guard<std::mutex> guard(mutex);
         auto key = std::make_tuple(pokemon.getSeed(), pokemon.getAdvances(), bestPatch->state.getAdvances(), chain, pokemon.getEncounterSlot(),
-                                   pokemon.getPID(), searchChainType, lead);
+                                   pokemon.getPID(), searchChainType, lead, patchLead);
         if (!resultKeys.insert(key).second)
         {
             return;
@@ -1128,21 +978,24 @@ void PokeRadarSearcher::addPostBattlePatchMatches(const WildSearcherState4 &poke
         displayedPokemon.setAdvances(displayedAdvance);
 
         PokeRadarState state(bestPatch->state, displayedPokemon, rng.nextUShort(), chain);
+        state.mergePatchLeadMask(getLeadFlag(patchLead));
         state.setDisplayPatchType(searchChainType == PokeRadarChainType::Strong || searchChainType == PokeRadarChainType::StrongShiny,
                                   isShinyPatchType(searchChainType));
         state.setSkip(noGraceSkip, graceSkip);
         state.setStepEncounter(PokeRadarGenerator::getStepEncounter(pokemon.getSeed(), displayedAdvance, area.getRate(), 0));
         state.setDistance(bestDistance);
-        state.setTargetPatches(targetPatches);
-        results.emplace_back(state);
+        state.setTargetPatches(std::move(targetPatches));
+        results.emplace_back(std::move(state));
         return;
     }
 }
 
 const std::vector<PokeRadarSearcher::PostBattlePatch> &PokeRadarSearcher::getPostBattlePatches(u32 seed, u16 chain,
-                                                                                               PokeRadarChainType searchChainType)
+                                                                                               PokeRadarChainType searchChainType,
+                                                                                               Lead patchLead)
 {
-    u64 key = (static_cast<u64>(seed) << 32) | (static_cast<u64>(chain) << 8) | static_cast<u8>(searchChainType);
+    u64 key = (static_cast<u64>(seed) << 32) | (static_cast<u64>(chain) << 16)
+        | (static_cast<u64>(searchChainType) << 8) | toInt(patchLead);
     auto cached = postBattlePatches.find(key);
     if (cached != postBattlePatches.end())
     {
@@ -1150,38 +1003,40 @@ const std::vector<PokeRadarSearcher::PostBattlePatch> &PokeRadarSearcher::getPos
     }
 
     PokeRadarGenerator radar(0, 0, chain, searchChainType, result, grass);
+    // The target encounter's filters do not apply to the battle that spawns its patch.
+    const WildStateFilter battleFilter(255, 255, 255, 1, 100, 0, 255, 0, 255, true, {}, {}, {}, {}, {});
     std::unordered_map<u32, size_t> indexByPatchAdvance;
     std::vector<PostBattlePatch> patches;
-    for (u32 advances = 0; advances <= maxAdvance; advances++)
+    constexpr u32 batchSize = 256;
+    for (u64 first = minPatchAdvance; first <= maxAdvance && !isCancelled(); first += batchSize)
     {
-        if (isCancelled())
+        u32 start = static_cast<u32>(first);
+        u32 count = std::min(maxAdvance - start, batchSize - 1);
+        PokeRadarPokemonGenerator battleGenerator(start, count, 1, getPokeRadarSearcherLead(patchLead, chain > 1), false, area, profile,
+                                                  battleFilter);
+        auto battles = chain == 1 ? battleGenerator.generate(seed) : battleGenerator.generate(seed, chainSlot);
+        for (const auto &battle : battles)
         {
-            break;
-        }
+            u32 battleAdvances = battle.getBattleAdvances();
+            u32 battlePatchAdvances = getPostBattlePatchAdvances(battleAdvances, profile.getVersion());
+            u32 battlePatchTypeAdvances = getPostBattlePatchTypeAdvances(profile.getVersion());
+            PokeRadarState patchState = radar.generatePrevious(seed, battlePatchAdvances, battlePatchTypeAdvances);
+            if (!patchMatchesType(patchState, searchChainType))
+            {
+                continue;
+            }
 
-        // The lead used for the target encounter can be changed after these patches spawn.
-        // Keep the preceding battle neutral instead of coupling its RNG consumption to the target lead.
-        u32 battleAdvances = calculatePokemonBattleAdvances(seed, advances, Lead::None, false);
-        u32 battlePatchAdvances = getPostBattlePatchAdvances(battleAdvances, profile.getVersion());
-        u32 battlePatchTypeAdvances = getPostBattlePatchTypeAdvances(profile.getVersion());
-        PokeRadarState patchState = radar.generatePrevious(seed, battlePatchAdvances, battlePatchTypeAdvances);
-        if (!patchMatchesType(patchState, searchChainType))
-        {
-            continue;
-        }
-
-        u32 postBattleAdvance = battleAdvances + 4 + radar.getPostBattleAdvanceConsumption(patchState.getPatches());
-        u32 displayAdvance = chain == 1 && advances != 0 ? advances - 1 : advances;
-        u32 patchAdvances = patchState.getAdvances();
-        auto found = indexByPatchAdvance.find(patchAdvances);
-        if (found == indexByPatchAdvance.end())
-        {
-            indexByPatchAdvance.emplace(patchAdvances, patches.size());
-            patches.emplace_back(PostBattlePatch { patchState, { { displayAdvance, postBattleAdvance } } });
-        }
-        else
-        {
-            patches[found->second].battleStarts.emplace_back(BattleStart { displayAdvance, postBattleAdvance });
+            u32 postBattleAdvance = battleAdvances + 4 + radar.getPostBattleAdvanceConsumption(patchState.getPatches());
+            BattleStart battleStart { battle.getAdvances(), postBattleAdvance };
+            auto [entry, inserted] = indexByPatchAdvance.try_emplace(patchState.getAdvances(), patches.size());
+            if (inserted)
+            {
+                patches.emplace_back(PostBattlePatch { patchState, { battleStart } });
+            }
+            else
+            {
+                patches[entry->second].battleStarts.emplace_back(battleStart);
+            }
         }
     }
 
@@ -1211,7 +1066,7 @@ bool PokeRadarSearcher::patchMatchesType(const PokeRadarState &state, PokeRadarC
 
     for (const auto &patch : state.getPatches())
     {
-        if (patch.active && patch.strong == wantedStrong && patch.shiny == wantedShiny)
+        if (patch.matchesChain(wantedStrong, wantedShiny))
         {
             return true;
         }

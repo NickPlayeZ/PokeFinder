@@ -23,6 +23,7 @@
 #include <Core/Util/Translator.hpp>
 #include <QCoreApplication>
 #include <QStringList>
+#include <bit>
 
 namespace
 {
@@ -39,7 +40,7 @@ namespace
 
 namespace LeadDisplay
 {
-    QString getLeadName(u64 leadMask, bool showSynchronizeNature)
+    QString getLeadName(u64 leadMask, bool showSynchronizeNature, bool compactSynchronize)
     {
         if (leadMask == 0)
         {
@@ -61,6 +62,21 @@ namespace LeadDisplay
         else if (synchronize == synchronizeMask)
         {
             leads.append(QString("%1: %2").arg(trLead("Synchronize"), trLead("Any Nature")));
+        }
+        else if (synchronize != 0 && compactSynchronize)
+        {
+            bool listExceptions = std::popcount(synchronize) > 12;
+            u64 natures = listExceptions ? synchronizeMask ^ synchronize : synchronize;
+            QStringList names;
+            for (u8 i = 0; i < 25; i++)
+            {
+                if ((natures & (1ULL << i)) != 0)
+                {
+                    names.append(QString::fromStdString(Translator::getNature(i)));
+                }
+            }
+            QString list = names.join(QStringLiteral(", "));
+            leads.append(QStringLiteral("%1: %2").arg(trLead("Synchronize"), listExceptions ? trLead("Any except %1").arg(list) : list));
         }
         else
         {

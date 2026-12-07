@@ -25,6 +25,9 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <set>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 struct PokeRadarPatch
@@ -36,6 +39,11 @@ struct PokeRadarPatch
     bool strong;
     bool shiny;
     bool continueChain;
+
+    bool matchesChain(bool wantedStrong, bool wantedShiny) const
+    {
+        return active && continueChain && strong == wantedStrong && shiny == wantedShiny;
+    }
 };
 
 struct PokeRadarTargetPatch
@@ -43,6 +51,10 @@ struct PokeRadarTargetPatch
     u32 advance;
     std::array<PokeRadarPatch, 4> patches;
 };
+
+using PokeRadarPatchOption = std::tuple<u32, u8, u8>; // Advance, row, column
+using PokeRadarPatchOptions = std::set<PokeRadarPatchOption>;
+using PokeRadarPatchLeadOptions = std::vector<std::pair<PokeRadarPatchOption, u64>>;
 
 enum class PokeRadarResult : u8
 {
@@ -193,9 +205,51 @@ public:
         return targetPatches;
     }
 
-    void setTargetPatches(const std::vector<PokeRadarTargetPatch> &patches)
+    void setTargetPatches(std::vector<PokeRadarTargetPatch> patches)
     {
-        targetPatches = patches;
+        targetPatches.swap(patches);
+    }
+
+    PokeRadarPatchOptions getSharedPatchOptions() const
+    {
+        if (!sharedPatchOptions.empty())
+        {
+            return sharedPatchOptions;
+        }
+
+        PokeRadarPatchOptions options;
+        for (const auto &target : targetPatches)
+        {
+            for (const auto &patch : target.patches)
+            {
+                if (patch.matchesChain(displayPatchStrong, displayPatchShiny))
+                {
+                    options.emplace(target.advance, patch.y, patch.x);
+                }
+            }
+        }
+        return options;
+    }
+
+    const PokeRadarPatchOptions &getExtraPatchOptions() const
+    {
+        return extraPatchOptions;
+    }
+
+    void setPatchOptions(PokeRadarPatchOptions shared, PokeRadarPatchOptions extras)
+    {
+        sharedPatchOptions.swap(shared);
+        extraPatchOptions.swap(extras);
+    }
+
+    const PokeRadarPatchLeadOptions &getExtraPatchLeads(PokeRadarResult activation) const
+    {
+        return extraPatchLeads[static_cast<size_t>(activation)];
+    }
+
+    void setExtraPatchLeads(PokeRadarResult activation, PokeRadarPatchLeadOptions options)
+    {
+        extraPatchLeads[static_cast<size_t>(activation)].swap(options);
     }
 
     const std::vector<PokeRadarResult> &getResults() const
@@ -355,6 +409,21 @@ public:
         return searcherPokemon.value();
     }
 
+    u64 getPatchLeadMask() const
+    {
+        return patchLeadMask;
+    }
+
+    void mergePatchLeadMask(u64 leadMask)
+    {
+        constexpr u64 noneMask = getLeadFlag(Lead::None);
+        patchLeadMask |= leadMask;
+        if ((patchLeadMask & noneMask) != 0)
+        {
+            patchLeadMask = noneMask;
+        }
+    }
+
     void mergeSearcherLeadMask(u64 leadMask)
     {
         if (!searcherPokemon.has_value())
@@ -386,12 +455,16 @@ private:
     bool patchesVisible;
     bool battlePatchesVisible;
     std::vector<PokeRadarTargetPatch> targetPatches;
+    PokeRadarPatchOptions sharedPatchOptions;
+    PokeRadarPatchOptions extraPatchOptions;
+    std::array<PokeRadarPatchLeadOptions, 3> extraPatchLeads;
     std::vector<PokeRadarResult> results;
     std::array<std::optional<std::array<PokeRadarPatch, 4>>, 3> resultPatches;
     std::array<PokeRadarPatch, 4> patches;
     std::array<PokeRadarPatch, 4> battlePatches;
     std::optional<WildGeneratorState4> pokemon;
     std::optional<WildSearcherState4> searcherPokemon;
+    u64 patchLeadMask = 0;
 };
 
 #endif // POKERADARSTATE_HPP

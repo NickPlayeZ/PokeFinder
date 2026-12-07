@@ -77,6 +77,7 @@
 #include <algorithm>
 #include <bit>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <ranges>
 #include <sstream>
@@ -420,12 +421,10 @@ static int getResultSort(PokeRadarResult result)
     return 3;
 }
 
-static std::string getSearcherResultKey(const PokeRadarState &state)
+static std::string getSearcherResultKey(const PokeRadarState &state, bool includePatchDetails = true)
 {
     std::ostringstream stream;
     stream << state.getAdvances() << '|'
-           << state.getPatchAdvances() << '|'
-           << state.getDistance() << '|'
            << state.getChain() << '|'
            << static_cast<int>(state.getNoGraceSkip()) << '|'
            << static_cast<int>(state.getGraceSkip()) << '|'
@@ -439,8 +438,7 @@ static std::string getSearcherResultKey(const PokeRadarState &state)
         std::vector<PokeRadarPatch> displayedPatches;
         for (const auto &patch : patches)
         {
-            if (patch.active && (!state.hasDisplayPatchType()
-                                 || (patch.strong == state.getDisplayPatchStrong() && patch.shiny == state.getDisplayPatchShiny())))
+            if (state.hasDisplayPatchType() ? patch.matchesChain(state.getDisplayPatchStrong(), state.getDisplayPatchShiny()) : patch.active)
             {
                 displayedPatches.emplace_back(patch);
             }
@@ -452,12 +450,16 @@ static std::string getSearcherResultKey(const PokeRadarState &state)
         }
     };
 
-    for (const auto &target : state.getTargetPatches())
+    if (includePatchDetails)
     {
-        stream << '|' << target.advance;
-        appendDisplayedPatches(target.patches);
+        stream << '|' << state.getPatchAdvances() << '|' << state.getDistance();
+        for (const auto &target : state.getTargetPatches())
+        {
+            stream << '|' << target.advance;
+            appendDisplayedPatches(target.patches);
+        }
+        appendDisplayedPatches(state.getPatches());
     }
-    appendDisplayedPatches(state.getPatches());
 
     if (state.hasSearcherPokemon())
     {
@@ -484,6 +486,15 @@ static std::string getSearcherResultKey(const PokeRadarState &state)
     return stream.str();
 }
 
+static void appendPatchOptions(std::string &key, const PokeRadarPatchOptions &options)
+{
+    key += '|';
+    for (const auto &[advance, y, x] : options)
+    {
+        key += std::to_string(advance) + ',' + std::to_string(y) + ',' + std::to_string(x) + ';';
+    }
+}
+
 static PokeRadarTileMark getTileMark(const PokeRadarPatch &patch)
 {
     return patch.shiny ? PokeRadarTileMark::Shiny : patch.strong ? PokeRadarTileMark::Strong : PokeRadarTileMark::Weak;
@@ -505,29 +516,145 @@ static std::optional<PokeRadarPatch> getPatchAt(const std::array<PokeRadarPatch,
 static std::vector<PokeRadarState> mergeSearcherActivationResults(
     const std::vector<std::pair<PokeRadarResult, std::vector<PokeRadarState>>> &results)
 {
-    std::vector<PokeRadarState> merged;
+    std::vector<PokeRadarState> byPatchLead;
     std::unordered_map<std::string, size_t> indexByKey;
     for (const auto &[result, states] : results)
     {
         for (PokeRadarState state : states)
         {
             PokeRadarResult displayedResult = state.getChain() == 0 ? PokeRadarResult::ManualActivation : result;
-            std::string key = getSearcherResultKey(state);
-            auto [iter, inserted] = indexByKey.emplace(key, merged.size());
+            std::string key = getSearcherResultKey(state, displayedResult == PokeRadarResult::ManualActivation) + '|'
+                + std::to_string(static_cast<int>(displayedResult)) + '|'
+                + std::to_string(state.getPatchLeadMask());
+            auto [iter, inserted] = indexByKey.emplace(std::move(key), byPatchLead.size());
             if (inserted)
             {
                 state.setResults({ displayedResult });
                 state.setResultPatches(displayedResult, state.getPatches());
-                merged.emplace_back(state);
+                byPatchLead.emplace_back(std::move(state));
             }
             else
             {
                 if (state.hasSearcherPokemon())
                 {
-                    merged[iter->second].mergeSearcherLeadMask(state.getSearcherPokemon().getLeadMask());
+                    byPatchLead[iter->second].mergeSearcherLeadMask(state.getSearcherPokemon().getLeadMask());
                 }
-                merged[iter->second].addResult(displayedResult);
-                merged[iter->second].setResultPatches(displayedResult, state.getPatches());
+            }
+        }
+    }
+
+    struct PatchGroup
+    {
+        PokeRadarState state;
+        PokeRadarPatchOptions shared;
+        std::map<PokeRadarPatchOption, u64> leadsByOption;
+    };
+    std::vector<PatchGroup> byActivation;
+    std::unordered_map<std::string, std::vector<size_t>> groupsByKey;
+    for (auto &state : byPatchLead)
+    {
+        auto activation = state.getResults().front();
+        bool manual = activation == PokeRadarResult::ManualActivation;
+        std::string key = getSearcherResultKey(state, manual) + '|' + std::to_string(static_cast<int>(activation)) + '|'
+            + std::to_string(state.getSearcherPokemon().getLeadMask());
+        auto options = state.getSharedPatchOptions();
+        u64 patchLeadMask = state.getPatchLeadMask();
+        auto &indices = groupsByKey[key];
+        auto compatible = std::ranges::find_if(indices, [&](size_t index) {
+            return std::ranges::any_of(options, [&](const auto &option) { return byActivation[index].shared.contains(option); });
+        });
+        size_t groupIndex;
+        if (compatible == indices.end())
+        {
+            groupIndex = byActivation.size();
+            indices.emplace_back(groupIndex);
+            byActivation.emplace_back(PatchGroup { std::move(state), options, {} });
+        }
+        else
+        {
+            groupIndex = *compatible;
+            auto &group = byActivation[groupIndex];
+            std::erase_if(group.shared, [&](const auto &option) { return !options.contains(option); });
+            group.state.mergePatchLeadMask(patchLeadMask);
+        }
+
+        auto &group = byActivation[groupIndex];
+        for (const auto &option : options)
+        {
+            group.leadsByOption[option] |= patchLeadMask;
+        }
+    }
+
+    // Combine activations only when they use the same encounter and patch leads.
+    std::vector<PokeRadarState> merged;
+    indexByKey.clear();
+    for (auto &[state, shared, leadsByOption] : byActivation)
+    {
+        auto activation = state.getResults().front();
+        std::string key = getSearcherResultKey(state, activation == PokeRadarResult::ManualActivation) + '|'
+            + std::to_string(state.getSearcherPokemon().getLeadMask()) + '|'
+            + std::to_string(state.getPatchLeadMask());
+        PokeRadarPatchOptions extras;
+        for (const auto &[option, leadMask] : leadsByOption)
+        {
+            if (!shared.contains(option))
+            {
+                extras.insert(option);
+            }
+        }
+        appendPatchOptions(key, shared);
+        appendPatchOptions(key, extras);
+
+        if (activation != PokeRadarResult::ManualActivation && !shared.empty())
+        {
+            // Rank shared options using the representative lead's patch order, then limit what the table displays.
+            size_t sharedLimit = state.getDisplayPatchShiny() ? 5 : 1;
+            std::set<u32> sharedAdvances;
+            for (const auto &target : state.getTargetPatches())
+            {
+                auto option = shared.lower_bound({ target.advance, 0, 0 });
+                if (option == shared.end() || std::get<0>(*option) != target.advance)
+                {
+                    continue;
+                }
+                if (sharedAdvances.empty())
+                {
+                    state.setResultPatches(activation, target.patches);
+                }
+                sharedAdvances.insert(target.advance);
+                if (sharedAdvances.size() == sharedLimit)
+                {
+                    break;
+                }
+            }
+            std::erase_if(shared, [&](const auto &option) { return !sharedAdvances.contains(std::get<0>(option)); });
+
+            constexpr size_t extraLimit = 5;
+            if (extras.size() > extraLimit)
+            {
+                extras.erase(extras.begin(), std::prev(extras.end(), extraLimit));
+            }
+        }
+        PokeRadarPatchLeadOptions extraLeads;
+        for (const auto &option : extras)
+        {
+            extraLeads.emplace_back(option, leadsByOption.at(option));
+        }
+        state.setExtraPatchLeads(activation, std::move(extraLeads));
+        state.setTargetPatches({});
+        state.setPatchOptions(std::move(shared), std::move(extras));
+        auto [iter, inserted] = indexByKey.emplace(std::move(key), merged.size());
+        if (inserted)
+        {
+            merged.emplace_back(std::move(state));
+        }
+        else
+        {
+            merged[iter->second].addResult(activation);
+            merged[iter->second].setExtraPatchLeads(activation, state.getExtraPatchLeads(activation));
+            if (const auto &patches = state.getResultPatches(activation))
+            {
+                merged[iter->second].setResultPatches(activation, *patches);
             }
         }
     }
@@ -540,14 +667,14 @@ static std::vector<PokeRadarState> mergeSearcherActivationResults(
         });
         state.setResults(results);
     }
-
     return merged;
 }
 
 static bool hasSynchronizeLead(const PokeRadarState &state)
 {
     constexpr u64 synchronizeMask = (1ULL << 25) - 1;
-    return state.hasSearcherPokemon() && (state.getSearcherPokemon().getLeadMask() & synchronizeMask) != 0;
+    u64 encounterLeadMask = state.hasSearcherPokemon() ? state.getSearcherPokemon().getLeadMask() : 0;
+    return ((encounterLeadMask | state.getPatchLeadMask()) & synchronizeMask) != 0;
 }
 
 PokeRadar::PokeRadar(QWidget *parent) : QWidget(parent), currentProfile(nullptr)
@@ -612,6 +739,8 @@ PokeRadar::PokeRadar(QWidget *parent) : QWidget(parent), currentProfile(nullptr)
     connect(searcher.filter, &Filter::showStatsChanged, searcher.model, &PokeRadarModel4::setShowStats);
     searcher.tableView->setSortingEnabled(true);
     searcher.tableView->horizontalHeader()->setSortIndicatorShown(true);
+    searcher.tableView->horizontalHeader()->setResizeContentsPrecision(-1);
+    searcher.tableView->horizontalHeader()->setSectionResizeMode(PokeRadarModel4::patchLeadColumn, QHeaderView::ResizeToContents);
     auto *seedToTime = new QAction(tr("Generate times for seed"), searcher.tableView);
     searcher.tableView->setPrimaryAction(seedToTime);
     connect(seedToTime, &QAction::triggered, this, &PokeRadar::seedToTime);
@@ -892,9 +1021,13 @@ QGroupBox *PokeRadar::createRNGInfo(PokeRadarControls &controls, bool searcherTa
         connect(controls.lead->menu(), &QMenu::triggered, this,
                 [this](QAction *) { updateMinimumGraceSteps(generator, generatorEncounters); });
     }
+    controls.minPatchAdvance = nullptr;
     controls.minPatchDistance = nullptr;
     if (searcherTab)
     {
+        controls.minPatchAdvance = new TextBox(rngInfo);
+        controls.minPatchAdvance->setValues(InputType::Advance32Bit);
+        controls.minPatchAdvance->setText(QStringLiteral("0"));
         controls.minPatchDistance = new QSpinBox(rngInfo);
         controls.minPatchDistance->setRange(0, 999999);
         controls.minPatchDistance->setValue(20);
@@ -943,8 +1076,10 @@ QGroupBox *PokeRadar::createRNGInfo(PokeRadarControls &controls, bool searcherTa
     }
     else
     {
-        layout->addWidget(new QLabel(tr("Min Patch Distance"), rngInfo), 6, 0);
-        layout->addWidget(controls.minPatchDistance, 6, 1);
+        layout->addWidget(new QLabel(tr("Min Patch Advance"), rngInfo), 6, 0);
+        layout->addWidget(controls.minPatchAdvance, 6, 1);
+        layout->addWidget(new QLabel(tr("Min Patch Distance"), rngInfo), 7, 0);
+        layout->addWidget(controls.minPatchDistance, 7, 1);
     }
 
     controls.button = new QPushButton(searcherTab ? tr("Search") : tr("Generate"), rngInfo);
@@ -954,8 +1089,8 @@ QGroupBox *PokeRadar::createRNGInfo(PokeRadarControls &controls, bool searcherTa
     {
         controls.cancel = new QPushButton(tr("Cancel"), rngInfo);
         controls.cancel->setEnabled(false);
-        layout->addWidget(controls.button, 7, 0);
-        layout->addWidget(controls.cancel, 7, 1);
+        layout->addWidget(controls.button, 8, 0);
+        layout->addWidget(controls.cancel, 8, 1);
     }
     else
     {
@@ -993,7 +1128,7 @@ QGroupBox *PokeRadar::createRNGInfo(PokeRadarControls &controls, bool searcherTa
                         }
                     }
                     updateSearcherPatchTypes();
-                    updateEncounters(searcher, searcherEncounters);
+                    updateEncounterSlots(searcher, searcherEncounters);
                 }
             });
     connect(controls.button, &QPushButton::clicked, this, searcherTab ? &PokeRadar::search : &PokeRadar::generate);
@@ -2327,7 +2462,14 @@ void PokeRadar::goToGenerator()
     generator.seed->setText(QString::number(pokemon.getSeed(), 16).toUpper());
     generator.maxAdvances->setText(QString::number(static_cast<u64>(state.getAdvances()) + 50));
     generator.tableView->setTargetAdvance(state.getAdvances());
-    setPreferredLead(generator.lead, pokemon.getLeadMask(), pokemon.getNature());
+    if (activation != PokeRadarResult::ManualActivation && state.getPatchLeadMask() != 0)
+    {
+        setPreferredLead(generator.lead, state.getPatchLeadMask(), pokemon.getNature());
+    }
+    else
+    {
+        setPreferredLead(generator.lead, pokemon.getLeadMask(), pokemon.getNature());
+    }
     generate();
 }
 
@@ -2384,6 +2526,7 @@ void PokeRadar::search()
     });
     searcher.model->setShowSearcherBattleAdvances(postBattleSearch);
 
+    u32 minPatchAdvance = searcher.minPatchAdvance->getUInt();
     u32 minDistance = searcher.minPatchDistance->value();
 
     u32 initialAdvances = searcher.initialAdvances->getUInt();
@@ -2425,8 +2568,9 @@ void PokeRadar::search()
                 radarSearchers->emplace_back(
                     activation,
                     new PokeRadarSearcher(searcher.initialAdvances->getUInt(), searcher.maxAdvances->getUInt(), searcher.minDelay->getUInt(),
-                                          searcher.maxDelay->getUInt(), minDistance, searcher.chainCount->value(), searcher.slot->getCurrentUChar(),
-                                          leads, chainType, activation, getGrass(searcher), searchSlots, *areaIter, *currentProfile, filter));
+                                          searcher.maxDelay->getUInt(), minPatchAdvance, minDistance, searcher.chainCount->value(),
+                                          searcher.slot->getCurrentUChar(), leads, chainType, activation, getGrass(searcher), searchSlots,
+                                          *areaIter, *currentProfile, filter));
             }
         }
     }
