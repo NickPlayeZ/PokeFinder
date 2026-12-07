@@ -2299,6 +2299,7 @@ void PokeRadar::goToGenerator()
     PokeRadarChainType chainType = state.hasDisplayPatchType() && state.getDisplayPatchStrong() ? PokeRadarChainType::Strong
                                                                                                : PokeRadarChainType::Weak;
     generator.chainType->setCurrentIndex(std::max(0, generator.chainType->findData(static_cast<int>(chainType))));
+    generator.chainCount->setValue(0);
 
     generator.time->setCurrentIndex(searcher.time->currentIndex());
     generator.dualSlotGame->setCurrentIndex(searcher.dualSlotGame->currentIndex());
